@@ -3431,6 +3431,7 @@
     console.log(`[adai] snapshot: ${bundle.snapshotSize} nodes placed over ${bundle.distinctCount} distinct brand positions`);
     restoreBrandOpacity();
 
+    bundle.isContested = isContested;
     window.ADAI_GRAPH_FIELD = bundle;
     bundle.simById = new Map(bundle.sim.map(s => [s.id, s]));
     bundle.brandPointForNode = (id) => {
@@ -3616,7 +3617,8 @@
         } else if (ev?.isOpen) {
           ev.close();
         }
-        if (focus) focusOn(focus);
+        if (focus && ev?.studyMode) bundle.zoomTo(focus, { noPush: true });
+        else if (focus) focusOn(focus);
         else if (!profile && bundle.focusedId) bundle.zoomToHome();
       },
     }) || null;
@@ -3697,6 +3699,11 @@
         // the field study isn't up (e.g. stage missing).
         const id = targetId;
         initialNavigation(bundle, () => {
+          if (window.ADAI_ENTITY_VIEW?.studyMode) {
+            bundle.zoomTo(id);
+            window.ADAI_ENTITY_VIEW.open(id);
+            return;
+          }
           if (window.ADAI_FIELD_STUDY?.zoomToNode?.(id)) return;
           bundle.revealInPlace(id);
         }, 600);
@@ -3774,6 +3781,7 @@
       .then(j => {
         if (j && Array.isArray(j.relations)) {
           contestedTriples = new Set(j.relations.map(r => `${r.source_id}\u0000${r.edge_type}\u0000${r.target_id}`));
+          window.dispatchEvent(new Event('adai:contested'));
         }
       })
       .catch(() => {});

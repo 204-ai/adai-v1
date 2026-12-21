@@ -245,8 +245,15 @@
     window.dispatchEvent(new CustomEvent('adai:entity-view', { detail: { open: STATE.open, id: STATE.currentId, reason: reason || null } }));
   }
 
+  // Keep the experiment off the normal Field and standalone page load paths.
+  const mode = new URLSearchParams(location.search).get('profile');
+  const studyMode = ['compare', 'constellation', 'exhibition', 'atlas'].includes(mode) ? mode : null;
+  let unmountStudy;
+
   async function open(id) {
     if (!id) return;
+    unmountStudy?.();
+    unmountStudy = null;
     const el = ensureContainer();
     const seq = ++STATE.seq;
     STATE.open = true;
@@ -286,9 +293,20 @@
     setTimeout(() => el.querySelector('.ev-close')?.focus(), 0);
     const node = articleNode(el);
     if (node) fillEmbeddings(node);
+    if (node && studyMode) {
+      try {
+        const study = await import('./profile-study.js?v=20261221a');
+        await study.loadStyles();
+        if (seq === STATE.seq && STATE.open) unmountStudy = study.mount(el, node.id, studyMode, escapeHtml);
+      } catch (err) {
+        console.warn('[entity-view] showing standard profile', err);
+      }
+    }
   }
 
   function close(reason = 'program') {
+    unmountStudy?.();
+    unmountStudy = null;
     const el = document.getElementById('entity-view');
     if (!el) return;
     el.classList.remove('is-open');
@@ -511,5 +529,5 @@
   });
 
   // Public API.
-  window.ADAI_ENTITY_VIEW = { open, close: (reason) => close(reason), get isOpen() { return STATE.open; }, get currentId() { return STATE.currentId; } };
+  window.ADAI_ENTITY_VIEW = { studyMode, open, close: (reason) => close(reason), get isOpen() { return STATE.open; }, get currentId() { return STATE.currentId; } };
 })();

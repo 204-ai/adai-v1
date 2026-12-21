@@ -4,6 +4,25 @@ This branch (`front-end-handoff`) is a stripped-down view of the latest A(DAI)
 frontend (`sunday-1k-view`) with unrelated experiments removed, prepared for
 folding into [a-digital-arts-institute/adai-v1](https://github.com/a-digital-arts-institute/adai-v1).
 
+## Chiara profile study
+
+With the server running and Chiara present in the database, open
+`/field/practitioner/chiara-canali?profile=compare`. Use `constellation`,
+`exhibition` or `atlas` as the profile value to start in one layout.
+Ordinary Field links and standalone pages retain their standard behavior.
+
+Choose a relationship and select a circle or row to update all three views.
+Use the previous and next buttons to move through groups larger than 14,
+or the arrow keys with focus inside the study. Dashed circles mark projects
+on the current page with recorded participants in common. Evidence reads
+the original directed edge from `/api/edge/attribution` on demand.
+
+Open profile follows the selection. The featured path is Chiara Canali →
+Synthetic Horizons → The Artist when those links exist. Back restores the
+selection. Full record jumps to the server-rendered article below the study.
+The study uses the current Field graph and contains no bundled snapshot.
+Profiles without eligible links show the standard article.
+
 ## What's here
 
 **Live frontend** (everything `index.html` actually loads):
