@@ -333,17 +333,16 @@ body,
   bottom: max(48px, env(safe-area-inset-bottom));
   z-index: 300;
   max-width: min(520px, calc(100vw - 36px));
-  padding: 4px 8px 5px;
-  border: 1px solid var(--orange);
-  background: rgb(0 0 0 / 0.72);
-  color: var(--orange);
+  padding: 4px 0 5px;
+  border: 0;
+  background: rgb(0 0 0 / 0.48);
+  color: #b8b8b8;
   font: 500 11px/1.25 ui-monospace, Menlo, monospace;
   letter-spacing: 0.02em;
   pointer-events: none;
 }
 .gallery-label[data-hovered] {
-  color: var(--cream);
-  border-color: var(--cream);
+  color: #eee;
 }
 
 /* ── the open work: a glass panel beside it (under it on a tall screen), its neighbourhood as a constellation ── */
