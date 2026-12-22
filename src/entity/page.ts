@@ -6,7 +6,7 @@ import { htmlEscape as esc } from "../templates.js";
 import { fieldPath, siteBase } from "../utils/site.js";
 import { nodePath, type EntityNode, type EntityRender } from "./view.js";
 
-export const ENTITY_ASSET_VERSION = "20261222c";
+export const ENTITY_ASSET_VERSION = "20261222d";
 
 export function entityPage(node: EntityNode, r: EntityRender): string {
   const canonical = siteBase() + nodePath(node);
@@ -26,6 +26,7 @@ export function entityPage(node: EntityNode, r: EntityRender): string {
 <link rel="canonical" href="${esc(canonical)}">${og}
 <link rel="stylesheet" href="/field-static/css/fonts.css?v=20260530a">
 <link rel="stylesheet" href="/field-static/css/entity-view.css?v=${ENTITY_ASSET_VERSION}">
+<link rel="stylesheet" href="/field-static/css/artist-gallery.css?v=${ENTITY_ASSET_VERSION}">
 </head><body class="ev-page">
 <div id="entity-view" class="is-open is-page">
   <nav class="ev-topbar" aria-label="site">
@@ -34,6 +35,7 @@ export function entityPage(node: EntityNode, r: EntityRender): string {
   </nav>
   ${r.article}
 </div>
+<script defer src="/field-static/js-interface/artist-gallery.js?v=${ENTITY_ASSET_VERSION}"></script>
 <script defer src="/field-static/js-interface/entity-view.js?v=${ENTITY_ASSET_VERSION}"></script>
 </body></html>`;
 }

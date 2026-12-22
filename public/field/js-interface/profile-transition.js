@@ -4,15 +4,16 @@
  */
 (() => {
   const duration = { dither: 3100, bokeh: 2350 };
-  let mode = new URLSearchParams(window.location.search).get('transition') === 'bokeh' ? 'bokeh' : 'dither';
+  function currentMode() {
+    return new URLSearchParams(window.location.search).get('transition') === 'bokeh' ? 'bokeh' : 'dither';
+  }
 
   function bindSelector(select) {
     if (!select) return;
-    select.value = mode;
+    select.value = currentMode();
     select.addEventListener('change', () => {
-      mode = select.value;
       const url = new URL(window.location.href);
-      url.searchParams.set('transition', mode);
+      url.searchParams.set('transition', select.value);
       window.history.replaceState(window.history.state, '', url);
     });
   }
@@ -185,18 +186,25 @@
     if (!pattern) return null;
     const data = matchParticles(src, pattern, width, height, origin);
     const print = contain(width * 0.9, height * 0.82, pattern.ratio, width / 2, height / 2);
-    const end = contain(
-      rect.width,
-      rect.height,
-      pattern.ratio,
-      rect.left + rect.width / 2,
-      rect.top + rect.height / 2
-    );
+    // A wall can reflow as neighbouring works finish loading. Measure
+    // again when the print begins to settle, just before it moves.
+    const destination = () => {
+      const box = image.getBoundingClientRect();
+      return contain(
+        box.width,
+        box.height,
+        pattern.ratio,
+        box.left + box.width / 2,
+        box.top + box.height / 2
+      );
+    };
+    let end = print;
     const draw = paths(data, print, print.w / pattern.w);
     return (ctx, time) => {
       const gather = smooth(0, 0.14, time);
       const reveal = smooth(0.595, 0.785, time);
       const settle = smooth(0.79, 0.99, time);
+      if (settle > 0 && end === print) end = destination();
       const mix = (a, b) => a + (b - a) * settle;
       const w = mix(print.w, end.w),
         h = mix(print.h, end.h);
@@ -260,7 +268,13 @@
     const exposure = Math.min(1, Math.sqrt(14 / Math.max(1, neighbours.length)));
     for (const { item, point } of neighbours) {
       const depth = (Math.sin(point.x * 0.17 + point.y * 0.05) + 1) / 2;
-      add(point, item.edgeColor || '#7eb8da', scale * (0.125 + depth * 0.14), 0.82 * exposure, depth);
+      add(
+        point,
+        /^#[0-9a-f]{6}$/i.test(item.edgeColor) ? item.edgeColor : '#7eb8da',
+        scale * (0.125 + depth * 0.14),
+        0.82 * exposure,
+        depth
+      );
     }
     add(origin, '#d5eaff', scale * 0.235, 0.83, 0.55);
     return (ctx, t) => {
@@ -291,7 +305,7 @@
   }
 
   function begin(overlay, origin) {
-    const effect = mode;
+    const effect = currentMode();
     const length = duration[effect];
     const motion = window.matchMedia('(prefers-reduced-motion: reduce)');
     const field = window.ADAI_FIELD_STUDY;
@@ -339,7 +353,10 @@
     async function reveal() {
       if (signal.aborted) return;
       try {
-        const image = overlay.querySelector('.ev-hero img');
+        const image =
+          overlay.querySelector(
+            '[data-gallery="carousel"] .ag-current img, .ag-preview img, [data-gallery="wall"] .ev-work img'
+          ) || overlay.querySelector('.ev-hero img');
         if (effect === 'dither') {
           if (!image) return finish();
           await image.decode();

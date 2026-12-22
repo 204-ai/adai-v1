@@ -561,8 +561,22 @@ body.field-panning, body.field-panning * { cursor: grabbing !important; }
   cursor: pointer;
 }
 .adai-transition:focus-visible { outline: 1px solid #7eb8da; }
+@media (max-width: 520px) {
+  #adai-breadcrumb {
+    left: 8px !important;
+    max-width: 144px !important;
+    mask-image: none !important;
+  }
+  #adai-breadcrumb .adai-bcrumb-actions {
+    display: inline-grid !important;
+    width: 144px;
+    grid-template-columns: 76px 64px;
+    vertical-align: top;
+  }
+  .adai-profile-btn { padding-inline: 5px !important; }
+}
 @media (prefers-reduced-motion: reduce) {
-  .adai-transition { display: none; }
+  #adai-breadcrumb .adai-transition { display: none !important; }
 }
 
 /* ---- Touch / coarse-pointer affordances ----

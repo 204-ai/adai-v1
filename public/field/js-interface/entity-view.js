@@ -289,6 +289,7 @@
     el.innerHTML = `${chrome()}${html}`;
     el.scrollTop = 0;
     setTimeout(() => el.querySelector('.ev-close')?.focus(), 0);
+    window.ADAI_ARTIST_GALLERY?.mount(el);
     entrance?.reveal();
     const node = articleNode(el);
     if (node) fillEmbeddings(node);
@@ -429,6 +430,7 @@
   if (PAGE) {
     // Standalone page: the article is already here. Links navigate as links.
     document.addEventListener('click', (e) => { if (!handleAccountsMore(e) && !handleReading(e)) handleAudience(e); });
+    window.ADAI_ARTIST_GALLERY?.mount(document.getElementById('entity-view'));
     const node = articleNode(document);
     if (node) fillEmbeddings(node);
     window.ADAI_ENTITY_VIEW = { open: (id) => { window.location.href = `/field?node=${encodeURIComponent(id)}`; }, close() {}, get isOpen() { return true; } };
