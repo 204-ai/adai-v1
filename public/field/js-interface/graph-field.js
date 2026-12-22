@@ -1386,7 +1386,8 @@
       profileBtn.addEventListener('click', (e) => {
         e.stopPropagation();
         if (bundle.focusedId && window.ADAI_ENTITY_VIEW) {
-          window.ADAI_ENTITY_VIEW.open(bundle.focusedId);
+          const fromDot = inPlaceFocusPoint(bundle, window.innerWidth, window.innerHeight);
+          window.ADAI_ENTITY_VIEW.open(bundle.focusedId, { fromDot });
         }
       });
     }

@@ -239,24 +239,21 @@
   // listens for this and writes /field/<type>/<slug>.
   // `reason` says how a close came about: 'dismiss' (the close button — the
   // address goes back to where the profile chain began), 'field' ("view in
-  // field": settle on the node), 'escape' (Esc, which also steps the field
-  // out), or 'program' (history, other scripts).
+  // field": settle on the node), 'escape' (keep the neighbourhood in place),
+  // or 'program' (history, other scripts).
   function announce(reason) {
     window.dispatchEvent(new CustomEvent('adai:entity-view', { detail: { open: STATE.open, id: STATE.currentId, reason: reason || null } }));
   }
 
-  // Only an explicit second click on the focus animates. Deep links, history
-  // restoration, the profile shortcut and links inside the article stay instant.
+  // The rendered article determines whether there is an image to animate.
+  // History restoration and links within the article have no Field origin.
   let entrance = null;
   async function open(id, { fromDot } = {}) {
     if (!id) return;
     entrance?.finish();
     const el = ensureContainer();
     const seq = ++STATE.seq;
-    const nodeType = window.ADAI_GRAPH?.byId?.get(id)?.type;
-    entrance = fromDot && (nodeType === 'practitioner' || nodeType === 'collective')
-      ? window.ADAI_PROFILE_DITHER?.begin(el, fromDot)
-      : null;
+    entrance = fromDot ? window.ADAI_PROFILE_DITHER?.begin(el, fromDot) : null;
     STATE.open = true;
     STATE.currentId = id;
     announce();
