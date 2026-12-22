@@ -51,7 +51,7 @@ function field({ reduced = false, missing = false, blocked = false, mode = "dith
   });
   const entrance = api.begin(overlay, { x: 15, y: 46 });
   return {
-    entrance, overlay, window, image, attached: () => attached,
+    api, entrance, overlay, window, image, attached: () => attached,
     paint(ms: number) {
       cells.length = images.length = 0;
       frame?.(ms);
@@ -143,4 +143,56 @@ it("places bokeh on decoded, visible artwork, following a late wall reflow", asy
   f.image.getBoundingClientRect = () => ({ left: 0, top: 0, width: 0, height: 0 });
   assert.equal(f.paint(1780).images.length, 0);
   f.entrance.finish();
+});
+
+it("returns from the current image position and clears the profile once", async () => {
+  for (const mode of ["bokeh", "dither"]) {
+    const f = field({ mode });
+    await f.entrance.reveal();
+    f.paint(3200);
+    f.image.getBoundingClientRect = () => ({ left: 10, top: 50, width: 100, height: 100 });
+    let closed = 0;
+    const exit = f.api.leave(f.overlay, f.entrance, () => closed++);
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    assert.ok(f.attached());
+    const start = f.paint(20);
+    if (mode === "dither") assert.deepEqual(start.images, [[10, 50, 100, 100]]);
+    const middle = f.paint(870);
+    assert.ok(mode === "bokeh" ? middle.images.length > 1 : middle.cells.length > 1);
+    assert.equal(closed, 0);
+    f.paint(mode === "bokeh" ? 1650 : 2180);
+    assert.equal(f.attached(), false);
+    assert.equal(f.overlay.style.opacity + f.overlay.style.filter, "");
+    exit.finish();
+    assert.equal(closed, 1);
+  }
+});
+
+it("reverses an interrupted entrance from the same frame and supports skipping the return", async () => {
+  for (const mode of ["dither", "bokeh"]) {
+    const f = field({ mode });
+    await f.entrance.reveal();
+    f.paint(800);
+    let closed = false;
+    assert.equal(f.api.leave(f.overlay, f.entrance, () => { closed = true; }), f.entrance);
+    f.paint(1350);
+    assert.ok(f.attached());
+    if (mode === "dither") f.paint(1370);
+    else f.window.dispatchEvent(new Event("wheel"));
+    assert.ok(closed);
+    assert.equal(f.attached(), false);
+  }
+});
+
+it("closes immediately with reduced motion or no visible dither target", async () => {
+  for (const reduced of [true, false]) {
+    const f = field({ reduced });
+    await f.entrance?.reveal();
+    f.paint(3200);
+    f.image.getBoundingClientRect = () => ({ left: 0, top: -300, width: 100, height: 100 });
+    let closed = false;
+    f.api.leave(f.overlay, f.entrance, () => { closed = true; });
+    assert.ok(closed);
+    assert.equal(f.attached(), false);
+  }
 });

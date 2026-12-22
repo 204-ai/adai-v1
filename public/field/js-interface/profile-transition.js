@@ -1,5 +1,5 @@
 /**
- * Optional entrance for the Field's native profile overlay. The article owns
+ * Optional transitions for the Field's native profile overlay. The article owns
  * the image, the address and the close action. This layer only paints over it.
  */
 (() => {
@@ -386,8 +386,10 @@
       lights.push(...textLights(overlay, lights.length > 0, height));
       targets = lights.sort((a, b) => order(a) - order(b));
     }
+    // Start decoding now so the return can sample before the first blur.
+    measure();
     return (ctx, t) => {
-      if (t < 0.86 && t - measured > 0.045) {
+      if (t < 0.86 && Math.abs(t - measured) > 0.045) {
         measure();
         measured = t;
       }
@@ -430,8 +432,28 @@
     };
   }
 
-  function begin(overlay, origin) {
-    const effect = currentMode();
+  // The reader may have changed slides, switched layouts, or scrolled
+  // past the original hero. Only lift a work that is actually in view.
+  function visibleWork(overlay) {
+    const images = overlay.querySelectorAll(
+      '.ag-current .ev-work-img img, .ag-preview img, .ev-hero img, .ev-work-img img'
+    );
+    let best = null,
+      area = 0;
+    for (const image of images) {
+      if (!image.complete) continue;
+      const box = visibleArt(image, innerWidth, innerHeight);
+      if (!box) continue;
+      if (image.closest('.ag-preview, [data-gallery="carousel"] .ag-current, .ev-hero')) return image;
+      if (box.w * box.h > area) {
+        area = box.w * box.h;
+        best = image;
+      }
+    }
+    return best;
+  }
+
+  function begin(overlay, origin, { effect = currentMode(), onReturn = null } = {}) {
     const length = duration[effect];
     const motion = window.matchMedia('(prefers-reduced-motion: reduce)');
     const field = window.ADAI_FIELD_STUDY;
@@ -443,6 +465,8 @@
     const controller = new AbortController();
     const { signal } = controller;
     let layer, frame, timer;
+    let playhead = onReturn ? 1 : 0;
+    let lastFrame;
     function finish() {
       if (signal.aborted) return;
       controller.abort();
@@ -454,22 +478,36 @@
       if (effect === 'bokeh') {
         overlay.style.removeProperty('filter');
       }
+      onReturn?.();
     }
-    overlay.style.opacity = '0';
-    timer = setTimeout(finish, MAX_WAIT);
-    for (const type of ['resize', 'pagehide', 'wheel', 'touchmove', 'keydown']) {
+    if (!onReturn) overlay.style.opacity = '0';
+    timer = setTimeout(finish, onReturn ? 300 : MAX_WAIT);
+    for (const type of ['resize', 'pagehide', 'wheel', 'touchmove']) {
       window.addEventListener(type, finish, { signal, passive: true, capture: true });
     }
+    window.addEventListener(
+      'keydown',
+      (event) => {
+        // Let the profile handle the first Escape. A second one only skips
+        // the return, without also resetting the camera below it.
+        if (event.key === 'Escape' && !onReturn) return;
+        if (onReturn) {
+          event.preventDefault();
+          event.stopImmediatePropagation();
+        }
+        finish();
+      },
+      { signal, capture: true }
+    );
     motion.addEventListener?.('change', finish, { signal });
     document.addEventListener('visibilitychange', finish, { signal });
     // A click skips the animation without following a still-hidden article link.
     overlay.addEventListener(
       'click',
       (event) => {
-        if (!event.target.closest('.ev-close')) {
-          event.preventDefault();
-          event.stopPropagation();
-        }
+        if (!onReturn && event.target.closest('.ev-close')) return;
+        event.preventDefault();
+        event.stopPropagation();
         finish();
       },
       { signal, capture: true }
@@ -480,10 +518,11 @@
       try {
         let image;
         if (effect === 'dither') {
-          image =
-            overlay.querySelector(
-              '[data-gallery="carousel"] .ag-current img, .ag-preview img, [data-gallery="wall"] .ev-work img'
-            ) || overlay.querySelector('.ev-hero img');
+          image = onReturn
+            ? visibleWork(overlay)
+            : overlay.querySelector(
+                '[data-gallery="carousel"] .ag-current img, .ag-preview img, [data-gallery="wall"] .ev-work img'
+              ) || overlay.querySelector('.ev-hero img');
           if (!image) return finish();
           await image.decode();
           if (signal.aborted) return;
@@ -512,13 +551,15 @@
         clearTimeout(timer);
         // A stalled frame loop must also release the article.
         timer = setTimeout(finish, length + 250);
-        const started = performance.now();
+        lastFrame = performance.now();
         function paint(now) {
           if (signal.aborted) return;
-          const time = clamp((now - started) / length);
-          if (time >= 1) return finish();
+          const elapsed = Math.max(0, now - lastFrame);
+          lastFrame = now;
+          playhead = clamp(playhead + (onReturn ? -elapsed / (length * 0.7) : elapsed / length));
+          if (onReturn ? playhead <= 0 : playhead >= 1) return finish();
           ctx.clearRect(0, 0, width, height);
-          draw(ctx, time);
+          draw(ctx, playhead);
           frame = requestAnimationFrame(paint);
         }
         frame = requestAnimationFrame(paint);
@@ -528,7 +569,33 @@
         finish();
       }
     }
-    return { reveal, finish };
+    function reverse(done) {
+      if (signal.aborted) return false;
+      onReturn = done;
+      if (!layer || !playhead) finish();
+      else {
+        clearTimeout(timer);
+        timer = setTimeout(finish, length * 0.7 * playhead + 250);
+      }
+      return true;
+    }
+    return { reveal, finish, reverse, effect };
   }
-  window.ADAI_PROFILE_TRANSITION = { begin, bindSelector };
+
+  function leave(overlay, entrance, done) {
+    // Reverse an in-flight transition in place. After reading, rebuild it
+    // from the current DOM and the current Field camera.
+    if (entrance?.reverse(done)) return entrance;
+    const graph = window.ADAI_GRAPH_FIELD;
+    const point = graph?.brandPointForNode?.(graph.focusedId);
+    const origin = point && window.ADAI_FIELD_STUDY?.projectBrandPoint?.(point.x, point.y);
+    const exit = begin(overlay, origin || { x: innerWidth / 2, y: innerHeight / 2 }, {
+      effect: entrance?.effect,
+      onReturn: done,
+    });
+    if (exit) exit.reveal();
+    else done();
+    return exit;
+  }
+  window.ADAI_PROFILE_TRANSITION = { begin, leave, bindSelector };
 })();

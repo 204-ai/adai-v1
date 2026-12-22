@@ -248,8 +248,11 @@
   // The rendered article determines whether there is an image to animate.
   // History restoration and links within the article have no Field origin.
   let entrance = null;
+  let returning = null;
   async function open(id, { fromDot } = {}) {
     if (!id) return;
+    returning?.finish();
+    returning = null;
     entrance?.finish();
     const el = ensureContainer();
     const seq = ++STATE.seq;
@@ -267,7 +270,7 @@
     // Lock body scroll while open.
     document.body.classList.add('ev-locked');
     // Focus the close button so ESC works without click.
-    setTimeout(() => el.querySelector('.ev-close')?.focus(), 0);
+    setTimeout(() => { if (seq === STATE.seq) el.querySelector('.ev-close')?.focus(); }, 0);
     let html;
     try {
       const r = await fetch(`/api/entity?id=${encodeURIComponent(id)}`, { headers: { 'accept': 'application/json' } });
@@ -288,7 +291,7 @@
     if (seq !== STATE.seq || !STATE.open) return;
     el.innerHTML = `${chrome()}${html}`;
     el.scrollTop = 0;
-    setTimeout(() => el.querySelector('.ev-close')?.focus(), 0);
+    setTimeout(() => { if (seq === STATE.seq) el.querySelector('.ev-close')?.focus(); }, 0);
     window.ADAI_ARTIST_GALLERY?.mount(el);
     entrance?.reveal();
     const node = articleNode(el);
@@ -296,19 +299,31 @@
   }
 
   function close(reason = 'program') {
-    entrance?.finish();
-    entrance = null;
     const el = document.getElementById('entity-view');
-    if (!el) return;
-    el.classList.remove('is-open');
-    el.setAttribute('aria-hidden', 'true');
-    el.innerHTML = '';
-    const was = STATE.open;
+    if (!el || !STATE.open) return;
+    // History and in-flight requests see a closed view immediately. Keep
+    // the rendered article only until the last frame of the return.
+    const seq = ++STATE.seq;
     STATE.open = false;
     STATE.currentId = null;
-    STATE.seq++;
-    document.body.classList.remove('ev-locked');
-    if (was) announce(reason);
+    if (el.contains(document.activeElement)) document.activeElement.blur();
+    el.setAttribute('aria-hidden', 'true');
+    const clear = () => {
+      if (seq !== STATE.seq) return;
+      el.classList.remove('is-open');
+      el.innerHTML = '';
+      document.body.classList.remove('ev-locked');
+      returning = null;
+    };
+    const transition = window.ADAI_PROFILE_TRANSITION;
+    if (transition && articleNode(el)) {
+      returning = transition.leave(el, entrance, clear);
+    } else {
+      entrance?.finish();
+      clear();
+    }
+    entrance = null;
+    announce(reason);
   }
 
   // ---------- Triggers ----------
@@ -477,7 +492,7 @@
     if (handleReading(e)) return;
     if (handleAudience(e)) return;
     // "view in field →": we are in the field — close onto the node.
-    if (e.target?.closest?.('.ev-field-link') && !(e.metaKey || e.ctrlKey || e.shiftKey || e.altKey)) {
+    if (e.target?.closest?.('.ev-field-link, .ev-bc-field') && !(e.metaKey || e.ctrlKey || e.shiftKey || e.altKey)) {
       e.preventDefault();
       e.stopPropagation();
       const id = STATE.currentId;
