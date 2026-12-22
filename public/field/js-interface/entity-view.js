@@ -245,10 +245,18 @@
     window.dispatchEvent(new CustomEvent('adai:entity-view', { detail: { open: STATE.open, id: STATE.currentId, reason: reason || null } }));
   }
 
-  async function open(id) {
+  // Only an explicit second click on the focus animates. Deep links, history
+  // restoration, the profile shortcut and links inside the article stay instant.
+  let entrance = null;
+  async function open(id, { fromDot } = {}) {
     if (!id) return;
+    entrance?.finish();
     const el = ensureContainer();
     const seq = ++STATE.seq;
+    const nodeType = window.ADAI_GRAPH?.byId?.get(id)?.type;
+    entrance = fromDot && (nodeType === 'practitioner' || nodeType === 'collective')
+      ? window.ADAI_PROFILE_DITHER?.begin(el, fromDot)
+      : null;
     STATE.open = true;
     STATE.currentId = id;
     announce();
@@ -284,11 +292,14 @@
     el.innerHTML = `${chrome()}${html}`;
     el.scrollTop = 0;
     setTimeout(() => el.querySelector('.ev-close')?.focus(), 0);
+    entrance?.reveal();
     const node = articleNode(el);
     if (node) fillEmbeddings(node);
   }
 
   function close(reason = 'program') {
+    entrance?.finish();
+    entrance = null;
     const el = document.getElementById('entity-view');
     if (!el) return;
     el.classList.remove('is-open');
@@ -429,7 +440,9 @@
 
   document.addEventListener('keydown', (e) => {
     if (STATE.open) {
-      if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close('escape'); }
+      // The camera and graph listen on this same document. Leave the
+      // neighbourhood in place until the next Escape.
+      if (e.key === 'Escape') { e.preventDefault(); e.stopImmediatePropagation(); close('escape'); }
       return;
     }
     // 'i' opens entity view for the currently focused node — but NOT while

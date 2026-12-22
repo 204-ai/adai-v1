@@ -3989,7 +3989,7 @@
       if (bundle.viewLevel === 'field-focus') {
         const hit = hitInPlaceNode(bundle, x, y, w, h);
         if (hit?.role === 'focus') {
-          if (window.ADAI_ENTITY_VIEW) window.ADAI_ENTITY_VIEW.open(bundle.focusedId);
+          window.ADAI_ENTITY_VIEW?.open(bundle.focusedId, { fromDot: inPlaceFocusPoint(bundle, w, h) });
           return;
         }
         if (hit?.role === 'neighbor') {
@@ -4022,7 +4022,7 @@
           // focused dot is rendered with a halo at ~3.5× its radius.
           const hitRadius = Math.max(focusR * 3.5, CFG.CLICK_TOLERANCE);
           if (dxF * dxF + dyF * dyF <= hitRadius * hitRadius) {
-            if (window.ADAI_ENTITY_VIEW) window.ADAI_ENTITY_VIEW.open(focusedId);
+            window.ADAI_ENTITY_VIEW?.open(focusedId, { fromDot: { x: focus.x, y: focus.y } });
             return;
           }
         }
