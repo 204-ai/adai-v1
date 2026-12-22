@@ -342,6 +342,20 @@ function gatherWorks(db: DatabaseSync, node: EntityNode, meta: any, showcase: Sh
   return { works: graphWorks, source: graphWorks.length ? "graph" : "none", total: graphTotal };
 }
 
+// A curator may have publications but no attributed artworks. Keep the
+// original relations and their notes intact. Only the gallery needs covers.
+function publicationTemplate(node: EntityNode, edges: LiveEdge[]): string {
+  if (node.type !== "practitioner" && node.type !== "collective") return "";
+  const books = new Map<string, WorkItem>();
+  for (const { dir, edge_type, other } of edges) {
+    if (dir !== "in" || edge_type !== "CREATED_BY" || other.type !== "publication") continue;
+    books.set(other.id, { title: other.name, slug: other.slug, peer: other });
+  }
+  const works = [...books.values()];
+  if (!works.some(w => w.peer?.image)) return "";
+  return `<template class="ev-publications">${worksSection(node, { works, total: works.length, source: "graph" })}</template>`;
+}
+
 function worksSection(node: EntityNode, gathered: ReturnType<typeof gatherWorks>): string {
   if (!WORKS_TYPES.has(node.type)) return "";
   const { works, source, total } = gathered;
@@ -726,6 +740,7 @@ export function renderEntityView(db: DatabaseSync, node: EntityNode, viewer: Ent
         ${metadata(metadataRows(db, node, meta, showcase))}
         ${quote(showcase)}
         ${worksSection(node, gathered)}
+        ${gathered.works.length ? "" : publicationTemplate(node, edges)}
         ${practiceSections(meta)}
         ${rosterSection(db, node)}
         ${heldWorksSection(db, node)}

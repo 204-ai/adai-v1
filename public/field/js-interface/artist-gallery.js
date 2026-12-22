@@ -3,7 +3,8 @@
 (() => {
   function mount(overlay) {
     const article = overlay.querySelector('.ev-article');
-    const works = article?.querySelector('.ev-works');
+    const books = article?.querySelector('.ev-publications');
+    const works = (books?.content || article)?.querySelector('.ev-works');
     if (!works || !['practitioner', 'collective'].includes(article.dataset.nodeType)) return;
     const items = [...works.querySelectorAll('.ev-work')];
     const images = items.map((item) => item.querySelector('.ev-work-img img'));
@@ -11,7 +12,7 @@
 
     const section = works.closest('.ev-section');
     const original = document.createComment('works');
-    section.before(original);
+    if (!books) section.before(original);
     const divider = article.querySelector('.ev-hr');
     const toolbar = document.createElement('nav');
     toolbar.className = 'ag-tools';
@@ -25,7 +26,8 @@
     const tools = [...toolbar.querySelectorAll('button')];
     const heading = document.createElement('div');
     heading.className = 'ag-heading';
-    heading.innerHTML = `<span>${items.length} ${items.length === 1 ? 'work' : 'works'}</span><button>artist info ↓</button>`;
+    const kind = books ? 'publication' : 'work';
+    heading.innerHTML = `<span>${items.length} ${kind}${items.length === 1 ? '' : 's'}</span><button>artist info ↓</button>`;
     heading.querySelector('button').onclick = () => divider.scrollIntoView({ block: 'start' });
     const controls = document.createElement('div');
     controls.className = 'ag-controls';
@@ -88,10 +90,12 @@
       before.remove();
       after.remove();
       section.classList.toggle('ag-section', layout !== 'original');
+      section.classList.toggle('ag-books', Boolean(books) && layout === 'wall');
       section.classList.toggle('ag-many', layout === 'wall' && items.length > 8);
       if (layout === 'original') {
         delete article.dataset.gallery;
-        original.after(section);
+        if (books) books.content.append(section);
+        else original.after(section);
         return;
       }
       article.dataset.gallery = layout;
@@ -162,7 +166,8 @@
       if (image.naturalWidth) size();
       else image.addEventListener('load', size, { once: true });
     });
-    render(new URLSearchParams(location.search).get('layout'));
+    const highlighted = ['chiara-canali', 'vera-molnar'].includes(article.dataset.nodeSlug);
+    render(new URLSearchParams(location.search).get('layout') || (highlighted ? 'wall' : 'original'));
   }
   window.ADAI_ARTIST_GALLERY = { mount };
 })();

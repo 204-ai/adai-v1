@@ -94,3 +94,15 @@
   [data-gallery=catalogue] .ev-work { grid-template-columns:52px 1fr; gap:12px; }
   .ag-preview { position:static; height:36svh; }
 }
+.ag-section .ev-work-img--empty::after {
+  content: 'Image unavailable'; position: absolute; inset: 0;
+  display: grid; place-items: center; color: #a4a4ab; font-size: 12px;
+}
+[data-gallery=catalogue] .ev-work-img--empty::after { content: '—'; }
+/* Publication titles need more space than short artwork captions. */
+[data-gallery=wall] .ag-books .ev-work { flex: 1 1 clamp(185px, 15vw, 320px); }
+[data-gallery=wall] .ag-books .ev-work-img { aspect-ratio: 0.72; }
+@media (max-width: 768px) {
+  [data-gallery] .ev-title .ev-dates { font-size: 19px; white-space: nowrap; }
+  [data-gallery=wall] .ag-books .ev-work { flex-basis: 42%; }
+}

@@ -3486,6 +3486,26 @@
       zoomToNode(graph, bundle, id, w, h, opts);
     };
 
+    // A named entry point also works when a dot is outside the mobile crop.
+    // Use the ordinary first click to retain the camera and history behaviour.
+    const featured = document.createElement('nav');
+    featured.id = 'adai-featured';
+    featured.setAttribute('aria-label', 'Featured profiles');
+    const featuredDots = [];
+    for (const [slug, name] of [['chiara-canali', 'Chiara Canali'], ['vera-molnar', 'Vera Molnár']]) {
+      const node = graph.nodes.find(n => n.type === 'practitioner' && n.slug === slug);
+      if (!node) continue;
+      const button = document.createElement('button');
+      button.textContent = name;
+      button.addEventListener('click', e => {
+        e.stopPropagation();
+        bundle.zoomTo(node.id);
+      });
+      featured.append(button);
+      featuredDots.push(node.id);
+    }
+    if (featuredDots.length) document.body.append(featured);
+
     // ---- Public API for the archivist chat (and any other driver) ----
     // Single side-effect contract: every method mutates bundle state, never
     // touches DOM directly. The frame loop reads bundle.highlightedIds /
@@ -4086,6 +4106,20 @@
       const inPlaceFocus = bundle.viewLevel === 'field-focus';
       const inPlaceReveal = bundle.viewLevel === 'field-reveal';
       const focusedId = bundle.focusedId;
+      if (featured.hidden !== !!zoomed) featured.hidden = !!zoomed;
+      if (!zoomed) {
+        ctx.save();
+        ctx.strokeStyle = '#9fc8e3';
+        ctx.lineWidth = 1.5;
+        for (const id of featuredDots) {
+          const dot = bundle.simById.get(id);
+          if (!dot) continue;
+          ctx.beginPath();
+          ctx.arc(dot.x, dot.y, Math.max(6, dot.r * 3.5), 0, Math.PI * 2);
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
       // Touch reveal fade: after a finger lifts, ease the colour out over
       // TOUCH_REVEAL_FADE_MS rather than snapping it off, then release the
       // cursor. Mouse hover never fades (cursorFadeStart stays 0).

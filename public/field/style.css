@@ -690,3 +690,18 @@ body.field-panning, body.field-panning * { cursor: grabbing !important; }
 @media (prefers-reduced-motion: reduce) {
   .field-loading__pip { animation: none; opacity: 0.85; }
 }
+
+#adai-featured:not([hidden]) {
+  display: flex; position: fixed; z-index: 40; top: 16px;
+  left: 50%; transform: translateX(-50%); gap: 18px;
+}
+#adai-featured button {
+  background: var(--void); color: var(--text); cursor: pointer;
+  font: 12px var(--mono); white-space: nowrap; border: 0; padding: 10px 6px;
+}
+#adai-featured button::before { content: '○'; color: #9fc8e3; margin-right: 7px; }
+#adai-featured button:is(:hover, :focus-visible)::before { content: '●'; }
+body.field-chrome-hidden #adai-featured, body.ev-locked #adai-featured { visibility: hidden; }
+@media (max-width: 640px) {
+  #adai-featured:not([hidden]) { top: 92px; gap: 8px; }
+}
