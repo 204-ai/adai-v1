@@ -28,12 +28,14 @@ function field({ reduced = false, missing = false, blocked = false, mode = "dith
     body: { appendChild() { attached = true; } },
   });
   const image = {
+    currentSrc: "image.jpg", complete: true, closest: () => null,
     naturalWidth: 100, naturalHeight: 100, decode: async () => {},
     getBoundingClientRect: () => ({ left: 100, top: 100, width: 400, height: 200 }),
   };
   const overlay = Object.assign(new EventTarget(), {
     style: { opacity: "", filter: "", transform: "", removeProperty(key: "opacity" | "filter" | "transform") { this[key] = ""; } },
     querySelector: () => missing ? null : image,
+    querySelectorAll: (selector: string) => !missing && selector.includes("img") ? [image] : [],
   });
   const window = Object.assign(new EventTarget(), {
     location: { search: "?transition=" + mode },
@@ -49,7 +51,7 @@ function field({ reduced = false, missing = false, blocked = false, mode = "dith
   });
   const entrance = api.begin(overlay, { x: 15, y: 46 });
   return {
-    entrance, overlay, window, attached: () => attached,
+    entrance, overlay, window, image, attached: () => attached,
     paint(ms: number) {
       cells.length = images.length = 0;
       frame?.(ms);
@@ -110,4 +112,35 @@ it("defocuses and restores the whole page even without a lead image", async () =
     assert.equal(f.overlay.style.opacity + f.overlay.style.filter + f.overlay.style.transform, "");
   }
   assert.equal(field({ reduced: true, mode: "bokeh" }).entrance, null);
+});
+
+it("places bokeh on decoded, visible artwork, following a late wall reflow", async () => {
+  const f = field({ mode: "bokeh" });
+  f.image.complete = false;
+  await f.entrance.reveal();
+  f.paint(200);
+  f.image.complete = true;
+  f.paint(650);
+  await Promise.resolve();
+  f.paint(850);
+  // A square centred in a 400 × 200 frame leaves 100px of letterbox on each side.
+  const first = f.paint(1320).images;
+  assert.ok(first.length > 10);
+  for (const [x, y, w, h] of first) {
+    assert.ok(x + w / 2 >= 200 && x + w / 2 <= 400);
+    assert.ok(y + h / 2 >= 100 && y + h / 2 <= 300);
+  }
+  // The wall shifts and the bottom half falls below the viewport.
+  f.image.getBoundingClientRect = () => ({ left: 10, top: 350, width: 100, height: 100 });
+  const shifted = f.paint(1550).images;
+  assert.ok(shifted.some((rect) => rect.length === 8 && rect[3] === 50));
+  const settled = f.paint(1600).images;
+  assert.ok(settled.length > 1);
+  for (const [x, y, w, h] of settled) {
+    assert.ok(x + w / 2 >= 10 && x + w / 2 <= 110);
+    assert.ok(y + h / 2 >= 350 && y + h / 2 <= 400);
+  }
+  f.image.getBoundingClientRect = () => ({ left: 0, top: 0, width: 0, height: 0 });
+  assert.equal(f.paint(1780).images.length, 0);
+  f.entrance.finish();
 });

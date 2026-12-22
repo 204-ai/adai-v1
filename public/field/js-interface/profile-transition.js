@@ -225,12 +225,12 @@
   }
 
   // A soft-edged aperture with a slightly brighter rim. Cache one sprite per
-  // relation colour so every frame is just a series of scaled draws.
+  // sampled colour so every frame is just a series of scaled draws.
   function aperture(color) {
     const canvas = document.createElement('canvas');
-    canvas.width = canvas.height = 256;
+    canvas.width = canvas.height = 96;
     const ctx = canvas.getContext('2d');
-    const light = ctx.createRadialGradient(128, 128, 0, 128, 128, 128);
+    const light = ctx.createRadialGradient(48, 48, 0, 48, 48, 48);
     for (const [at, alpha] of [
       [0, 'b8'],
       [0.57, '9a'],
@@ -242,64 +242,190 @@
       light.addColorStop(at, color + alpha);
     }
     ctx.fillStyle = light;
-    ctx.fillRect(0, 0, 256, 256);
+    ctx.fillRect(0, 0, 96, 96);
     return canvas;
+  }
+
+  // Match the native object-fit:contain region, excluding the letterbox and
+  // any part of a work below the fold. Each visible copy has its own bounds.
+  function visibleArt(image, width, height) {
+    const rect = image.getBoundingClientRect();
+    if (!rect.width || !rect.height || !image.naturalWidth || !image.naturalHeight) return null;
+    const fit = Math.min(rect.width / image.naturalWidth, rect.height / image.naturalHeight);
+    const x = rect.left + (rect.width - image.naturalWidth * fit) / 2;
+    const y = rect.top + (rect.height - image.naturalHeight * fit) / 2;
+    const left = Math.max(0, x),
+      top = Math.max(0, y);
+    const w = Math.min(width, x + image.naturalWidth * fit) - left;
+    const h = Math.min(height, y + image.naturalHeight * fit) - top;
+    if (w <= 0 || h <= 0) return null;
+    return { left, top, w, h, crop: [(left - x) / fit, (top - y) / fit, w / fit, h / fit] };
+  }
+
+  // Downsample just the visible source pixels. Use a staggered pattern so
+  // the aperture discs read as light rather than a second dither grid.
+  function sampleArt(image, box, pitch) {
+    const { left, top, w, h, crop } = box;
+    const cols = Math.max(1, Math.round(w / pitch));
+    const rows = Math.max(1, Math.round(h / pitch));
+    const sample = document.createElement('canvas');
+    sample.width = cols;
+    sample.height = rows;
+    const ctx = sample.getContext('2d', { willReadFrequently: true });
+    ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(image, ...crop, 0, 0, cols, rows);
+    const pixels = ctx.getImageData(0, 0, cols, rows).data;
+    const exposure = image.closest('.ag-adjacent') ? 0.5 : 1;
+    const lights = [];
+    const size = Math.min(w / cols, h / rows);
+    for (let row = 0; row < rows; row++) {
+      for (let col = 0; col < cols; col++) {
+        const i = (row * cols + col) * 4;
+        const [r, g, b, a] = pixels.subarray(i, i + 4);
+        const intensity = Math.max(r, g, b) / 255;
+        if (intensity < 0.07 || !a) continue;
+        const depth = 0.5 + 0.5 * Math.sin(i * 19.13 + left + top);
+        const shift = cols === 1 ? 0 : (row % 2 ? 0.14 : -0.14) + 0.13 * Math.cos(i * 13.83);
+        lights.push({
+          x: left + ((col + 0.5 + shift) * w) / cols,
+          y: top + ((row + 0.5 + 0.32 * (depth - 0.5)) * h) / rows,
+          color: '#' + [r, g, b].map((c) => (Math.round(c / 17) * 17).toString(16).padStart(2, '0')).join(''),
+          size: size * (0.69 + 0.42 * depth),
+          alpha: exposure * (a / 255) * (0.49 + intensity * 0.15),
+        });
+      }
+    }
+    return lights;
+  }
+
+  // Use real line boxes for the artist name, including wrapped titles.
+  // Text-only profiles can still pull focus into their heading and bio.
+  function textLights(overlay, withArt, height) {
+    const lights = [];
+    for (const element of overlay.querySelectorAll(withArt ? '.ev-title' : '.ev-title, .ev-bio')) {
+      const range = document.createRange();
+      range.selectNodeContents(element);
+      for (const rect of range.getClientRects()) {
+        if (!rect.width || rect.top >= height || rect.bottom <= 0) continue;
+        const count = Math.ceil(rect.width / Math.max(19, rect.height * 0.72));
+        for (let i = 0; i < count; i++)
+          lights.push({
+            x: rect.left + ((i + 0.5) * rect.width) / count,
+            y: rect.top + rect.height * (0.5 + 0.09 * Math.cos(i * 7 + rect.left)),
+            color: '#e8e6e1',
+            size: rect.height * (0.46 + 0.15 * Math.sin(i * 5 + rect.top)),
+            alpha: 0.36,
+          });
+      }
+    }
+    return lights;
   }
 
   function bokeh(overlay, origin, dots, width, height) {
     const sprites = new Map();
-    const lights = [];
-    function add(p, color, size, alpha, depth) {
+    function sprite(color) {
       if (!sprites.has(color)) sprites.set(color, aperture(color));
-      lights.push({ x: p.x, y: p.y, sprite: sprites.get(color), size, alpha, depth });
+      return sprites.get(color);
     }
-    // The full unzoomed Field is dense. Sample only visible points, thinning
-    // them as a group to keep the discs distinct at any magnification.
-    const visible = dots.filter((p) => p.x >= 0 && p.y >= 0 && p.x <= width && p.y <= height);
-    const stride = Math.max(1, Math.ceil(visible.length / 180));
     const scale = Math.min(width, height);
+    const visible = dots.filter((p) => p.x >= 0 && p.y >= 0 && p.x <= width && p.y <= height);
+    const stride = Math.max(1, Math.ceil(visible.length / 160));
+    const sources = [];
     for (let i = 0; i < visible.length; i += stride) {
       const p = visible[i];
-      const depth = (Math.sin(p.x * 0.13 + p.y * 0.73) + 1) / 2;
-      const color = i % 3 ? '#adc9e8' : '#f3e5c7';
-      add(p, color, scale * (0.012 + 0.075 * depth * depth), 0.045 + 0.13 * depth, depth);
+      const depth = 0.5 + 0.5 * Math.sin(p.x * 0.13 + p.y * 0.73);
+      sources.push({ x: p.x, y: p.y, color: '#adc9e8', size: scale * (0.018 + 0.058 * depth), alpha: 0.14 });
     }
     const neighbours = window.ADAI_GRAPH_FIELD?.inPlaceVisibleNeighbors || [];
     const exposure = Math.min(1, Math.sqrt(14 / Math.max(1, neighbours.length)));
     for (const { item, point } of neighbours) {
-      const depth = (Math.sin(point.x * 0.17 + point.y * 0.05) + 1) / 2;
-      add(
-        point,
-        /^#[0-9a-f]{6}$/i.test(item.edgeColor) ? item.edgeColor : '#7eb8da',
-        scale * (0.125 + depth * 0.14),
-        0.82 * exposure,
-        depth
-      );
+      const color = /^#[0-9a-f]{6}$/i.test(item.edgeColor) ? item.edgeColor : '#7eb8da';
+      sources.push({ x: point.x, y: point.y, color, size: scale * 0.14, alpha: 0.66 * exposure });
     }
-    add(origin, '#d5eaff', scale * 0.235, 0.83, 0.55);
+    sources.push({ x: origin.x, y: origin.y, color: '#d5eaff', size: scale * 0.17, alpha: 0.78 });
+    const order = (p) => hilbert(p.x / width, p.y / height);
+    sources.sort((a, b) => order(a) - order(b));
+
+    // Lazy images and fonts can change wall rows while the Field defocuses.
+    // Reuse pixel samples until a visible image or its crop actually changes.
+    const cache = new WeakMap();
+    const decoded = new WeakMap();
+    let targets = [],
+      measured = -1;
+    function measure() {
+      const lights = [];
+      for (const image of overlay.querySelectorAll('.ev-hero img, .ev-works img, .ag-preview img')) {
+        const box = visibleArt(image, width, height);
+        if (!box) continue;
+        // A progressive image can expose its dimensions before drawImage
+        // has any pixels. Never cache that empty frame as the finished work.
+        if (!image.complete) continue;
+        if (decoded.get(image)?.src !== image.currentSrc) {
+          const state = { src: image.currentSrc, ready: false };
+          decoded.set(image, state);
+          image.decode().then(
+            () => {
+              state.ready = true;
+            },
+            () => {}
+          );
+        }
+        if (!decoded.get(image)?.ready) continue;
+        const key = [image.currentSrc, box.left, box.top, box.w, box.h, ...box.crop].join();
+        if (cache.get(image)?.key !== key) {
+          let points = [];
+          try {
+            points = sampleArt(image, box, Math.max(24, Math.sqrt((width * height) / 560)));
+          } catch {
+            // An unreadable image still resolves through the native page blur.
+          }
+          cache.set(image, { key, points });
+        }
+        lights.push(...cache.get(image).points);
+      }
+      lights.push(...textLights(overlay, lights.length > 0, height));
+      targets = lights.sort((a, b) => order(a) - order(b));
+    }
     return (ctx, t) => {
-      const defocus = smooth(0, 0.45, t);
-      const focus = smooth(0.47, 0.97, t);
-      const fade = 1 - smooth(0.45, 0.85, t);
-      const page = smooth(0.32, 0.68, t);
-      const blur = Math.min(29, scale * 0.045);
+      if (t < 0.86 && t - measured > 0.045) {
+        measure();
+        measured = t;
+      }
+      const defocus = smooth(0, 0.3, t);
+      const travel = smooth(0.12, 0.53, t);
+      const focus = smooth(0.55, 0.97, t);
+      const page = smooth(0.34, 0.65, t);
+      const fade = 1 - smooth(0.55, 0.86, t);
+      const blur = Math.min(26, scale * 0.045);
       overlay.style.opacity = String(page);
       overlay.style.filter = 'blur(' + blur * (1 - focus) + 'px)';
-      overlay.style.transform = 'scale(' + (1 + 0.055 * (1 - focus)) + ')';
-      // Blur the actual field beneath the lights until the article covers it.
       ctx.canvas.style.backdropFilter = 'blur(' + Math.round(9 * defocus * (1 - page)) + 'px)';
-      ctx.globalAlpha = 0.64 * defocus * (1 - page);
+      ctx.globalAlpha = 0.92 * defocus * (1 - smooth(0.47, 0.65, t));
       ctx.fillStyle = '#0c0c0e';
       ctx.fillRect(0, 0, width, height);
       ctx.globalCompositeOperation = 'lighter';
-      for (const light of lights) {
-        const { x, y, sprite, size, alpha, depth } = light;
-        const spread = smooth(depth * 0.095, 0.38 + depth * 0.13, t);
-        const zoom = (0.09 + 0.24 * depth) * smooth(0, 0.8, t);
-        const r = 3 + size * spread * (1 + 0.46 * focus);
-        ctx.globalAlpha = alpha * smooth(0, 0.18, t) * fade;
-        ctx.drawImage(sprite, x + (x - origin.x) * zoom - r, y + (y - origin.y) * zoom - r, 2 * r, 2 * r);
+      function light(point, x, y, r, alpha) {
+        if (alpha <= 0) return;
+        ctx.globalAlpha = alpha;
+        ctx.drawImage(sprite(point.color), x - r, y - r, 2 * r, 2 * r);
       }
+      // Map both sets along the same curve to preserve local groups, while
+      // drawing each source and each destination once at their own exposure.
+      const mix = (a, b) => a + (b - a) * travel;
+      sources.forEach((p, i) => {
+        const q = targets[Math.floor((i * targets.length) / sources.length)] || p;
+        light(p, mix(p.x, q.x), mix(p.y, q.y), 3 + p.size * defocus, p.alpha * defocus * (1 - travel) * fade);
+      });
+      targets.forEach((q, i) => {
+        const p = sources[Math.floor((i * sources.length) / targets.length)];
+        light(
+          q,
+          mix(p.x, q.x),
+          mix(p.y, q.y),
+          q.size * (1.28 - 0.28 * travel - 0.54 * focus),
+          q.alpha * travel * fade
+        );
+      });
       ctx.globalCompositeOperation = 'source-over';
     };
   }
@@ -327,7 +453,6 @@
       overlay.style.removeProperty('opacity');
       if (effect === 'bokeh') {
         overlay.style.removeProperty('filter');
-        overlay.style.removeProperty('transform');
       }
     }
     overlay.style.opacity = '0';
@@ -353,11 +478,12 @@
     async function reveal() {
       if (signal.aborted) return;
       try {
-        const image =
-          overlay.querySelector(
-            '[data-gallery="carousel"] .ag-current img, .ag-preview img, [data-gallery="wall"] .ev-work img'
-          ) || overlay.querySelector('.ev-hero img');
+        let image;
         if (effect === 'dither') {
+          image =
+            overlay.querySelector(
+              '[data-gallery="carousel"] .ag-current img, .ag-preview img, [data-gallery="wall"] .ev-work img'
+            ) || overlay.querySelector('.ev-hero img');
           if (!image) return finish();
           await image.decode();
           if (signal.aborted) return;
