@@ -2,6 +2,12 @@
 
 The original walk, the exhibition room and the original profile each give visitors a different starting point. The walk puts them in a space, the room introduces a curated sequence and the profile starts with a person. Keep all three in the comparison.
 
+## Quick comparison
+
+Open `/field?debug=1&seed=1058&layout=wall&transition=bokeh` or press **D** in the Field. Tap **Study controls** to collapse or expand the panel. Choose a layout and effect before entering a profile or switch while it is open. The URL keeps both choices.
+
+**Replay entrance** uses the visible work without reloading the article or moving the camera. Press Escape after the replay to test the return. For a profile with no image in view, choose Bokeh. On an individual artwork the gallery setting applies to the next artist.
+
 ## Current Field prototype
 
 Choose Chiara Canali for publications or Vera Molnár for artworks. The first click zooms into the local neighbourhood in 1.25 seconds. Click the central point to open the profile. Close it to return to the neighbourhood. A further Escape after the return zooms out.

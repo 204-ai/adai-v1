@@ -705,3 +705,42 @@ body.field-chrome-hidden #adai-featured, body.ev-locked #adai-featured { visibil
 @media (max-width: 640px) {
   #adai-featured:not([hidden]) { top: 92px; gap: 8px; }
 }
+
+/* Opt-in study overlay. Keep it above the profile and transition canvas. */
+#adai-study {
+  position: fixed; z-index: 1002; right: 16px; bottom: calc(var(--bottom-control-bottom) + 60px);
+  width: min(250px, calc(100vw - 32px)); max-height: calc(100dvh - 112px);
+  overflow: auto; overscroll-behavior: contain; color: var(--text);
+  background: #101013f7; border: 1px solid #3a3a40; padding: 0 12px;
+  font: 12px/1.4 var(--mono); box-shadow: 0 6px 26px #0005;
+}
+body.ev-locked #adai-study { bottom: max(16px, env(safe-area-inset-bottom)); }
+#adai-study:not([open]) { width: auto; }
+#adai-study[open] { padding-bottom: 12px; }
+#adai-study summary { cursor: pointer; line-height: 40px; }
+#adai-study[open] summary { margin-right: 32px; }
+#adai-study kbd { color: #a4a4ab; font: inherit; margin-left: 6px; border: 1px solid #47474f; padding: 1px 4px; }
+#adai-study fieldset { display: grid; grid-template-columns: 1fr 1fr; gap: 5px; padding: 0; margin: 0 0 12px; border: 0; }
+#adai-study legend { color: #a4a4ab; font-size: 11px; margin-bottom: 5px; padding: 0; }
+#adai-study button {
+  min-height: 34px; font: inherit; color: inherit; background: transparent;
+  border: 1px solid #39393e; cursor: pointer;
+}
+#adai-study .study-hide { position: absolute; right: 0; top: 0; width: 40px; height: 40px; border: none; font-size: 18px; }
+#adai-study button[aria-pressed=true] { border-color: #86b5d5; color: #c4e6ff; background: #162434; }
+#adai-study button:disabled { opacity: .5; cursor: default; }
+#adai-study button:hover:enabled, #adai-study :focus-visible { outline: 1px solid #9fc8e3; outline-offset: 1px; }
+#adai-study .study-replay { width: 100%; color: #9fc8e3; }
+#adai-study output { color: #aaaab2; font-size: 11px; }
+@media (max-width: 640px) {
+  #adai-study { bottom: 116px; max-height: calc(100dvh - 146px); font-size: 11px; }
+  #adai-study[open] { width: min(358px, calc(100vw - 32px)); padding: 0 8px 8px; }
+  #adai-study fieldset { margin-bottom: 6px; gap: 4px; }
+  #adai-study legend { margin-bottom: 3px; }
+  #adai-study fieldset:first-of-type { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  #adai-study fieldset button { padding: 0; }
+  #adai-study .study-hide { display: none; }
+  #adai-study[open] summary { margin-right: 0; }
+  #adai-study kbd { display: none; }
+  #adai-study button { min-height: 40px; }
+}

@@ -196,3 +196,31 @@ it("closes immediately with reduced motion or no visible dither target", async (
     assert.equal(f.attached(), false);
   }
 });
+
+it("replays the visible work and honours an updated transition when leaving", async () => {
+  const f = field({ mode: "bokeh" });
+  await f.entrance.reveal();
+  f.paint(2500);
+  f.window.location.search = "?debug=1&layout=carousel&transition=dither";
+  f.image.getBoundingClientRect = () => ({ left: 20, top: 40, width: 140, height: 140 });
+  const replay = f.api.replay(f.overlay);
+  await new Promise<void>((resolve) => setImmediate(resolve));
+  assert.equal(replay.effect, "dither");
+  assert.deepEqual(f.paint(3080).images, [[20, 40, 140, 140]]);
+  f.paint(3200);
+  f.window.location.search = "?debug=1&transition=bokeh";
+  const exit = f.api.leave(f.overlay, replay, () => {});
+  assert.equal(exit.effect, "bokeh");
+  assert.ok(f.paint(850).images.length > 1);
+  exit.finish();
+});
+
+it("skips replay with reduced motion or no visible dither image", () => {
+  for (const opts of [{ reduced: true }, { missing: true }]) {
+    const f = field(opts);
+    f.entrance?.finish();
+    assert.equal(f.api.replay(f.overlay), null);
+    assert.equal(f.attached(), false);
+    assert.equal(f.overlay.style.opacity, "");
+  }
+});

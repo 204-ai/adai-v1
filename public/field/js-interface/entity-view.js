@@ -294,8 +294,18 @@
     setTimeout(() => { if (seq === STATE.seq) el.querySelector('.ev-close')?.focus(); }, 0);
     window.ADAI_ARTIST_GALLERY?.mount(el);
     entrance?.reveal();
+    window.dispatchEvent(new Event('adai:entity-ready'));
     const node = articleNode(el);
     if (node) fillEmbeddings(node);
+  }
+
+  // Repaint the current article without refetching or adding a history entry.
+  function replay() {
+    const el = document.getElementById('entity-view');
+    if (!STATE.open || !el || !articleNode(el)) return false;
+    entrance?.finish();
+    entrance = window.ADAI_PROFILE_TRANSITION?.replay(el);
+    return Boolean(entrance);
   }
 
   function close(reason = 'program') {
@@ -538,5 +548,5 @@
   });
 
   // Public API.
-  window.ADAI_ENTITY_VIEW = { open, close: (reason) => close(reason), get isOpen() { return STATE.open; }, get currentId() { return STATE.currentId; } };
+  window.ADAI_ENTITY_VIEW = { open, replay, close: (reason) => close(reason), get isOpen() { return STATE.open; }, get currentId() { return STATE.currentId; } };
 })();

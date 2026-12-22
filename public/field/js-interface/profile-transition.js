@@ -453,7 +453,7 @@
     return best;
   }
 
-  function begin(overlay, origin, { effect = currentMode(), onReturn = null } = {}) {
+  function begin(overlay, origin, { effect = currentMode(), onReturn = null, target = null } = {}) {
     const length = duration[effect];
     const motion = window.matchMedia('(prefers-reduced-motion: reduce)');
     const field = window.ADAI_FIELD_STUDY;
@@ -518,11 +518,13 @@
       try {
         let image;
         if (effect === 'dither') {
-          image = onReturn
-            ? visibleWork(overlay)
-            : overlay.querySelector(
-                '[data-gallery="carousel"] .ag-current img, .ag-preview img, [data-gallery="wall"] .ev-work img'
-              ) || overlay.querySelector('.ev-hero img');
+          image =
+            target ||
+            (onReturn
+              ? visibleWork(overlay)
+              : overlay.querySelector(
+                  '[data-gallery="carousel"] .ag-current img, .ag-preview img, [data-gallery="wall"] .ev-work img'
+                ) || overlay.querySelector('.ev-hero img'));
           if (!image) return finish();
           await image.decode();
           if (signal.aborted) return;
@@ -582,20 +584,30 @@
     return { reveal, finish, reverse, effect };
   }
 
+  function focusOrigin() {
+    const graph = window.ADAI_GRAPH_FIELD;
+    const point = graph?.brandPointForNode?.(graph.focusedId);
+    const origin = point && window.ADAI_FIELD_STUDY?.projectBrandPoint?.(point.x, point.y);
+    return origin || { x: innerWidth / 2, y: innerHeight / 2 };
+  }
+
+  function replay(overlay) {
+    const effect = currentMode();
+    const target = effect === 'dither' ? visibleWork(overlay) : null;
+    if (effect === 'dither' && !target) return null;
+    const entry = begin(overlay, focusOrigin(), { effect, target });
+    entry?.reveal();
+    return entry;
+  }
+
   function leave(overlay, entrance, done) {
     // Reverse an in-flight transition in place. After reading, rebuild it
     // from the current DOM and the current Field camera.
     if (entrance?.reverse(done)) return entrance;
-    const graph = window.ADAI_GRAPH_FIELD;
-    const point = graph?.brandPointForNode?.(graph.focusedId);
-    const origin = point && window.ADAI_FIELD_STUDY?.projectBrandPoint?.(point.x, point.y);
-    const exit = begin(overlay, origin || { x: innerWidth / 2, y: innerHeight / 2 }, {
-      effect: entrance?.effect,
-      onReturn: done,
-    });
+    const exit = begin(overlay, focusOrigin(), { onReturn: done });
     if (exit) exit.reveal();
     else done();
     return exit;
   }
-  window.ADAI_PROFILE_TRANSITION = { begin, leave, bindSelector };
+  window.ADAI_PROFILE_TRANSITION = { begin, leave, replay, currentMode, bindSelector };
 })();
