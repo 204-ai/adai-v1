@@ -3,13 +3,15 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import vm from "node:vm";
 
-const src = readFileSync(new URL("../public/field/js-interface/profile-dither.js", import.meta.url), "utf8");
+const src = readFileSync(new URL("../public/field/js-interface/profile-transition.js", import.meta.url), "utf8");
 
-function field({ reduced = false, missing = false, blocked = false } = {}) {
+function field({ reduced = false, missing = false, blocked = false, mode = "dither" } = {}) {
   let frame: ((ms: number) => void) | undefined;
   let attached = false;
   const cells: number[][] = [], images: number[][] = [];
   const ctx = {
+    canvas: { style: {} },
+    createRadialGradient: () => ({ addColorStop() {} }),
     scale() {}, clearRect() {},
     fillRect(...rect: number[]) { cells.push(rect); },
     drawImage(_: unknown, ...rect: number[]) { images.push(rect); },
@@ -30,16 +32,17 @@ function field({ reduced = false, missing = false, blocked = false } = {}) {
     getBoundingClientRect: () => ({ left: 100, top: 100, width: 400, height: 200 }),
   };
   const overlay = Object.assign(new EventTarget(), {
-    style: { opacity: "", removeProperty() { this.opacity = ""; } },
+    style: { opacity: "", filter: "", transform: "", removeProperty(key: "opacity" | "filter" | "transform") { this[key] = ""; } },
     querySelector: () => missing ? null : image,
   });
   const window = Object.assign(new EventTarget(), {
+    location: { search: "?transition=" + mode },
     matchMedia: () => Object.assign(new EventTarget(), { matches: reduced }),
     ADAI_FIELD_STUDY: { getTransform: () => ({ left: 10, top: 20, x: 5, y: 6, scale: 2, screenScale: 1 }) },
     __adaiDotRegistry: Array.from({ length: 64 }, (_, x) => ({ x, y: 10, radius: 1 })),
   });
-  const api = vm.runInNewContext(src + "\nwindow.ADAI_PROFILE_DITHER", {
-    window, document, AbortController, setTimeout, clearTimeout,
+  const api = vm.runInNewContext(src + "\nwindow.ADAI_PROFILE_TRANSITION", {
+    window, document, URLSearchParams, AbortController, setTimeout, clearTimeout,
     innerWidth: 600, innerHeight: 400, devicePixelRatio: 1, performance: { now: () => 0 },
     requestAnimationFrame(fn: typeof frame) { frame = fn; },
     cancelAnimationFrame() { frame = undefined; },
@@ -92,4 +95,19 @@ it("does not revive a cancelled animation after decoding or resizing", async () 
     assert.equal(f.attached(), false);
     assert.equal(f.overlay.style.opacity, "");
   }
+});
+
+it("defocuses and restores the whole page even without a lead image", async () => {
+  for (const skip of [true, false]) {
+    const f = field({ mode: "bokeh", missing: true });
+    await f.entrance.reveal();
+    assert.ok(f.attached());
+    assert.ok(f.paint(950).images.length > 1);
+    assert.match(f.overlay.style.filter, /^blur\([1-9]/);
+    if (skip) f.window.dispatchEvent(new Event("wheel"));
+    else f.paint(2500);
+    assert.equal(f.attached(), false);
+    assert.equal(f.overlay.style.opacity + f.overlay.style.filter + f.overlay.style.transform, "");
+  }
+  assert.equal(field({ reduced: true, mode: "bokeh" }).entrance, null);
 });

@@ -1374,11 +1374,13 @@
     if (path.length > 1) {
       html += '&nbsp;&nbsp;<span class="adai-bcrumb-actions" style="display:inline-flex;gap:4px;align-items:center">';
       html += `<button class="adai-profile-btn" title="Open full profile (i)" style="background:transparent;border:1px solid #2a2a30;color:#888;cursor:pointer;font-size:11px;line-height:1;padding:2px 8px;border-radius:2px;font-family:inherit">profile ⓘ</button>`;
+      html += '<select class="adai-transition" aria-label="Profile transition"><option value="dither">dither</option><option value="bokeh">bokeh</option></select>';
       html += `<button class="adai-bookmark-btn" title="Save this reading" style="background:transparent;border:1px solid #2a2a30;color:#888;cursor:pointer;font-size:11px;line-height:1;padding:2px 6px;border-radius:2px;font-family:inherit">★</button>`;
       html += `<button class="adai-share-btn" title="Copy shareable URL" style="background:transparent;border:1px solid #2a2a30;color:#888;cursor:pointer;font-size:11px;line-height:1;padding:2px 6px;border-radius:2px;font-family:inherit">↗</button>`;
       html += '</span>';
     }
     el.innerHTML = html;
+    window.ADAI_PROFILE_TRANSITION?.bindSelector(el.querySelector('.adai-transition'));
     const profileBtn = el.querySelector('.adai-profile-btn');
     const bookmarkBtn = el.querySelector('.adai-bookmark-btn');
     const shareBtn = el.querySelector('.adai-share-btn');

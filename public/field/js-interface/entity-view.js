@@ -253,7 +253,7 @@
     entrance?.finish();
     const el = ensureContainer();
     const seq = ++STATE.seq;
-    entrance = fromDot ? window.ADAI_PROFILE_DITHER?.begin(el, fromDot) : null;
+    entrance = fromDot ? window.ADAI_PROFILE_TRANSITION?.begin(el, fromDot) : null;
     STATE.open = true;
     STATE.currentId = id;
     announce();

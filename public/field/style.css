@@ -550,6 +550,21 @@ body.field-panning, body.field-panning * { cursor: grabbing !important; }
   }
 }
 
+.adai-transition {
+  color-scheme: dark;
+  color: #b6b6bc;
+  background: #0c0c0e;
+  border: 1px solid #2a2a30;
+  border-radius: 2px;
+  font: inherit;
+  padding: 1px 3px;
+  cursor: pointer;
+}
+.adai-transition:focus-visible { outline: 1px solid #7eb8da; }
+@media (prefers-reduced-motion: reduce) {
+  .adai-transition { display: none; }
+}
+
 /* ---- Touch / coarse-pointer affordances ----
    On a finger the chrome chips (breadcrumb segments, filter/embed/bookmark
    chips) and close buttons are inline-styled at ~2px padding / 9–11px — far
@@ -581,6 +596,7 @@ body.field-panning, body.field-panning * { cursor: grabbing !important; }
   .adai-close,
   .adai-intro-close,
   .adai-bookmark-del,
+  .adai-transition,
   .adai-profile-btn,
   .adai-bookmark-btn,
   .adai-share-btn {
