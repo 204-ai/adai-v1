@@ -128,13 +128,11 @@
       sync();
     }
   });
-  // A layout or graph style chosen elsewhere is kept across Back like one chosen here.
-  for (const [type, key] of [['adai:gallery-layout', 'layout'], ['adai:graph-style', 'graph']]) {
-    window.addEventListener(type, ({ detail }) => {
-      if (detail?.id && detail.id === read().get(key)) choices.set(key, detail.id);
-      sync();
-    });
-  }
+  // A layout chosen elsewhere is kept across Back like one chosen here. Graph styles keep their own.
+  window.addEventListener('adai:gallery-layout', ({ detail }) => {
+    if (detail?.id && detail.id === read().get('layout')) choices.set('layout', detail.id);
+    sync();
+  });
   window.addEventListener('adai:entity-ready', sync);
   window.addEventListener('adai:entity-view', sync);
   new MutationObserver(sync).observe(document.body, { attributes: true, attributeFilter: ['class'] });
