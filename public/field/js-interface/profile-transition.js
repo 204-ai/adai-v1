@@ -4,26 +4,37 @@
  */
 (() => {
   const duration = { dither: 3100, bokeh: 2350, point: 850, margin: 530, aperture: 760, shelf: 1450 };
-  function currentMode() {
-    const mode = new URLSearchParams(window.location.search).get('transition');
+  function currentMode(params = new URLSearchParams(window.location.search)) {
+    const mode = params.get('transition');
     return Object.hasOwn(duration, mode) ? mode : 'dither';
   }
 
+  // Older comparisons list enabled steps without an effect. They inherit
+  // the global choice. A named step can now carry its own effect instead.
+  function modeFor(step, params = new URLSearchParams(window.location.search)) {
+    const steps = params.get('steps') ?? 'profile,back';
+    if (steps === 'all') return currentMode(params);
+    for (const token of steps.split(',')) {
+      const [name, effect] = token.split(':');
+      if (name !== step) continue;
+      if (!effect) return currentMode(params);
+      return Object.hasOwn(duration, effect) ? effect : 'off';
+    }
+    return 'off';
+  }
+
   function enabled(step) {
-    const steps = new URLSearchParams(window.location.search).get('steps') ?? 'profile,back';
-    return steps === 'all' || steps.split(',').includes(step);
+    return modeFor(step) !== 'off';
   }
 
   function bindSelector(select) {
     if (!select) return;
-    for (const effect of Object.keys(duration)) select.add(new Option(effect, effect));
-    select.value = currentMode();
-    select.addEventListener('change', () => {
-      const url = new URL(window.location.href);
-      url.searchParams.set('transition', select.value);
-      window.history.replaceState(window.history.state, '', url);
-    });
+    for (const effect of [...Object.keys(duration), 'off']) {
+      select.add(new Option(effect[0].toUpperCase() + effect.slice(1), effect));
+    }
+    select.value = modeFor(select.dataset.step || 'profile');
   }
+
   const MAX_WAIT = 1200;
   const clamp = (t) => Math.max(0, Math.min(1, t));
   function smooth(a, b, t) {
@@ -668,10 +679,11 @@
   let cancelGraph;
   function graphMotion(nodeId, returning = false) {
     cancelGraph?.();
+    const effect = modeFor(returning ? 'home' : 'graph');
     const motion = window.matchMedia('(prefers-reduced-motion: reduce)');
     if (
       !nodeId ||
-      !enabled(returning ? 'home' : 'graph') ||
+      effect === 'off' ||
       motion.matches ||
       document.hidden ||
       document.body.classList.contains('ev-locked')
@@ -682,7 +694,6 @@
     const point = window.ADAI_GRAPH_FIELD?.brandPointForNode(nodeId);
     const camera = window.ADAI_FIELD_STUDY?.getTransform();
     if (!graph || !stage || !point || !camera) return false;
-    const effect = currentMode();
     const width = innerWidth,
       height = innerHeight;
     const scale = Math.min(2, devicePixelRatio || 1);
@@ -772,14 +783,12 @@
   }
 
   function applyMode(overlay) {
-    overlay.classList.toggle(
-      'ev-margin',
-      currentMode() === 'margin' && (enabled('profile') || enabled('back'))
-    );
+    overlay.classList.toggle('ev-margin', modeFor('profile') === 'margin' || modeFor('back') === 'margin');
   }
 
-  function begin(overlay, origin, { effect = currentMode(), onReturn = null, target = null } = {}) {
-    if (!enabled(onReturn ? 'back' : 'profile')) return null;
+  function begin(overlay, origin, { onReturn = null, target = null } = {}) {
+    const effect = modeFor(onReturn ? 'back' : 'profile');
+    if (effect === 'off') return null;
     const length = duration[effect];
     const motion = window.matchMedia('(prefers-reduced-motion: reduce)');
     const field = window.ADAI_FIELD_STUDY;
@@ -950,10 +959,10 @@
   }
 
   function replay(overlay) {
-    const effect = currentMode();
+    const effect = modeFor('profile');
     const target = effect === 'dither' ? visibleWork(overlay) : null;
     if (effect === 'dither' && !target) return null;
-    const entry = begin(overlay, focusOrigin(), { effect, target });
+    const entry = begin(overlay, focusOrigin(), { target });
     entry?.reveal();
     return entry;
   }
@@ -961,7 +970,7 @@
   function leave(overlay, entrance, done) {
     // Reverse an in-flight transition in place. After reading, rebuild it
     // from the current DOM and the current Field camera.
-    if (enabled('back') && entrance?.reverse(done)) return entrance;
+    if (entrance?.effect === modeFor('back') && entrance.reverse(done)) return entrance;
     entrance?.finish();
     const exit = begin(overlay, focusOrigin(), { onReturn: done });
     if (exit) exit.reveal();
@@ -973,6 +982,7 @@
     leave,
     replay,
     currentMode,
+    modeFor,
     applyMode,
     bindSelector,
     enabled,

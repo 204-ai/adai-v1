@@ -315,3 +315,48 @@ it("keeps the original profile-only default and skips reversal when Back is off"
   assert.equal(f.attached(), false);
   assert.equal(f.paint(900).images.length, 0);
 });
+
+it("resolves each named direction, retaining the old effect for bare steps", () => {
+  const f = field({ mode: "shelf", steps: "graph:bokeh,profile,back:aperture,home:point" });
+  const modes = () => ["graph", "profile", "back", "home"].map((step) => f.api.modeFor(step));
+  assert.deepEqual(modes(), ["bokeh", "shelf", "aperture", "point"]);
+  f.window.location.search = "?transition=margin&steps=all";
+  assert.deepEqual(modes(), ["margin", "margin", "margin", "margin"]);
+  f.window.location.search = "?steps=graph:unknown,profile:off,back:dither";
+  assert.deepEqual(modes(), ["off", "off", "dither", "off"]);
+  f.entrance.finish();
+});
+
+it("replays the profile choice and switches to a different return even midway through entry", async () => {
+  const f = field({ mode: "shelf", steps: "profile:point,back:aperture" });
+  assert.equal(f.entrance.effect, "point");
+  await f.entrance.reveal();
+  f.paint(900);
+  const replay = f.api.replay(f.overlay);
+  assert.equal(replay.effect, "point");
+  await new Promise<void>((resolve) => setImmediate(resolve));
+  f.paint(300);
+  let closed = 0;
+  const exit = f.api.leave(f.overlay, replay, () => closed++);
+  assert.equal(exit.effect, "aperture");
+  assert.notEqual(exit, replay);
+  f.paint(250);
+  assert.match(f.overlay.style.clipPath, /^circle/);
+  f.paint(600);
+  assert.equal(closed, 1);
+  assert.equal(f.overlay.style.clipPath, "");
+});
+
+it("keeps the profile margin stable if either profile direction uses it", () => {
+  const f = field({ steps: "none" });
+  const states: boolean[] = [];
+  const overlay = { classList: { toggle: (key: string, value: boolean) => {
+    assert.equal(key, "ev-margin");
+    states.push(value);
+  } } };
+  for (const steps of ["graph:margin,home:margin", "profile:margin,back:point", "back:margin", "none"]) {
+    f.window.location.search = "?steps=" + steps;
+    f.api.applyMode(overlay);
+  }
+  assert.deepEqual(states, [false, true, true, false]);
+});

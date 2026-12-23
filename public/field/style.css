@@ -735,11 +735,16 @@ body.ev-locked #adai-study { bottom: max(16px, env(safe-area-inset-bottom)); }
 #adai-study .study-hide { position: absolute; right: 0; top: 0; width: 40px; height: 40px; border: none; font-size: 18px; }
 #adai-study button[aria-pressed=true] { border-color: #86b5d5; color: #c4e6ff; background: #162434; }
 #adai-study .study-effects { grid-template-columns: repeat(3, 1fr); }
-#adai-study [data-step] { text-align: left; padding: 0 6px; white-space: nowrap; }
-#adai-study [data-step]::before { content: '○'; margin: 0 6px 0 2px; color: #88888e; }
-#adai-study [data-step][aria-pressed=true]::before { content: '✓'; color: inherit; }
-#adai-study button:disabled { opacity: .5; cursor: default; }
-#adai-study button:hover:enabled, #adai-study :focus-visible { outline: 1px solid #9fc8e3; outline-offset: 1px; }
+#adai-study .study-steps { gap: 9px 10px; }
+#adai-study .study-steps label { font-size: 11px; color: #d7d7df; }
+#adai-study select {
+  display: block; width: 100%; margin-top: 3px; height: 32px;
+  padding: 0 6px; border: 1px solid #536c80; border-radius: 0; cursor: pointer;
+  font: 12px var(--mono); color-scheme: dark; background: #162434; color: #c4e6ff;
+}
+#adai-study select:has(option[value="off"]:checked) { color: #aaaab2; border-color: #39393e; background: #101013; }
+#adai-study :disabled { opacity: .5; cursor: default; }
+#adai-study :is(button, select):hover:enabled, #adai-study :focus-visible { outline: 1px solid #9fc8e3; outline-offset: 1px; }
 #adai-study .study-replay { width: 100%; color: #9fc8e3; }
 #adai-study output { color: #aaaab2; font-size: 11px; }
 @media (max-width: 640px) {
@@ -752,12 +757,15 @@ body.ev-locked #adai-study { bottom: max(16px, env(safe-area-inset-bottom)); }
   #adai-study .study-hide { display: none; }
   #adai-study[open] summary { margin-right: 0; }
   #adai-study kbd { display: none; }
-  #adai-study button { min-height: clamp(32px, 5dvh - 9px, 40px); }
+  #adai-study button { min-height: clamp(29px, 5dvh - 12px, 40px); }
   #adai-study summary { line-height: 30px; }
+  #adai-study .study-steps { gap: 4px 8px; }
+  #adai-study .study-steps legend { position: absolute; clip-path: inset(50%); }
+  #adai-study select { height: 30px; margin-top: 1px; }
   body:not(.ev-locked) #adai-study { max-height: max(86px, 50dvh - 142px); }
   body:not(.ev-locked) #adai-study output { display: none; }
-  @media (max-height: 820px) {
-    #adai-study fieldset:first-of-type legend, #adai-study .study-effects legend {
+  @media (max-height: 860px) {
+    #adai-study fieldset:first-of-type legend {
       position: absolute; clip-path: inset(50%);
     }
   }

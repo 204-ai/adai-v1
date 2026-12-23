@@ -6,14 +6,16 @@ The original walk, the exhibition room and the original profile each give visito
 
 Open `/field?debug=1&seed=1058&layout=wall&transition=bokeh` or press **D** in the Field. Tap **Study controls** to collapse or expand the panel. Choose a layout and effect before entering a profile or switch while it is open. The URL keeps the layout, effect and selected directions.
 
-Under **Apply transition**, choose any combination of the four directions. The same effect plays on every checked step. Try `/field?debug=1&seed=1058&layout=catalogue&transition=shelf&steps=all` for the whole sequence, or use `steps=none` for the baseline.
+Choose an effect under **Set all transitions** to replace all four choices, including any set to Off. Under **By direction**, each dropdown changes just one part of the journey. The top button stays highlighted only when all four match. The small selector beside the graph’s profile button controls **Graph → Profile**.
+
+Try `/field?debug=1&seed=1058&layout=catalogue&steps=graph:bokeh,profile:shelf,back:aperture,home:point`. The Field focuses into a graph, Shelf opens the catalogue, Aperture closes it and Point returns to the Field. Use `transition=shelf&steps=all` for one effect throughout or `steps=none` for the baseline.
 
 | In | Return |
 |---|---|
 | 1 · Field → Graph (`graph`) | Graph → Field (`home`) |
 | 2 · Graph → Profile (`profile`) | Profile → Graph (`back`) |
 
-For example, `steps=graph,back` applies the effect on the first click and when leaving the profile. Without `steps`, only `profile,back` are on. Unchecked graph directions retain the normal camera zoom. Unchecked profile directions open or close the article directly. In the study, browser Back and Escape can each take you back one stage at a time.
+Existing links still work. For example, `steps=graph,back` uses the global effect on the first click and when leaving the profile. Without `steps`, only `profile,back` are on. **Off** keeps the normal camera zoom between Field and graph and opens or closes the profile directly. In the study, browser Back and Escape can each take you back one stage at a time.
 
 On the first click, Shelf lifts named neighbours into position, Bokeh uses their positions and relationship colours, and Dither builds a print of the graph. Point grows the graph from the selected dot, Aperture reveals it through a circle and Margin slides it into view. The graph return plays the effect in reverse.
 
@@ -41,7 +43,7 @@ The [layout switcher](../public/field/js-interface/artist-gallery.js) uses the e
 | Margin | 0.53 s | 0.37 s | The profile slides in. Tap the exposed Field on the left or above on mobile to return. |
 | Aperture | 0.76 s | 0.53 s | A circle opens at the chosen point and reveals the profile. |
 
-Try `/field?debug=1&seed=1058&transition=shelf&layout=wall` or `/field?seed=1058&transition=dither&layout=carousel`. Switch layouts or advance a slide before leaving. The [return animation](../public/field/js-interface/profile-transition.js) starts with the visible page. Closing mid-animation reverses from that frame. Close, Escape, the Field links and browser Back within the Field can all trigger the return. Browser history determines whether Back restores a neighbourhood or the full Field.
+Try `/field?debug=1&seed=1058&transition=shelf&layout=wall` or `/field?seed=1058&transition=dither&layout=carousel`. Switch layouts or advance a slide before leaving. The [return animation](../public/field/js-interface/profile-transition.js) starts with the visible page. Closing mid-animation reverses from that frame when both directions use the same effect. Otherwise the chosen return takes over. If either profile direction uses Margin, the exposed strip stays visible while reading. Close, Escape, the Field links and browser Back within the Field can all trigger the return. Browser history determines whether Back restores a neighbourhood or the full Field.
 
 Reduced motion skips the selected effects at both stages. Dither also exits immediately without a usable image in view. Standalone article links open outside the Field and have no underlying camera to restore.
 

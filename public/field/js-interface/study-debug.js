@@ -9,30 +9,48 @@
   const view = window.ADAI_ENTITY_VIEW;
   const read = () => new URLSearchParams(location.search);
   const steps = [...panel.querySelectorAll('[data-step]')];
+  for (const select of steps) transition.bindSelector(select);
+
   const choices = new Map();
-  function set(key, value) {
-    choices.set(key, value);
+  function set(values) {
     const url = new URL(location.href);
-    if (value) url.searchParams.set(key, value);
-    else url.searchParams.delete(key);
+    for (const [key, value] of Object.entries(values)) {
+      choices.set(key, value);
+      if (value) url.searchParams.set(key, value);
+      else url.searchParams.delete(key);
+    }
     history.replaceState(history.state, '', url);
   }
 
-  function sync() {
-    if (panel.hidden) return;
+  function setDirection(step, effect) {
     const params = read();
+    const settings = [];
+    for (const select of steps) {
+      const name = select.dataset.step;
+      const mode = name === step ? effect : transition.modeFor(name, params);
+      if (mode !== 'off') settings.push(name + ':' + mode);
+    }
+    set({ steps: settings.join(',') || 'none' });
+    if (step === 'profile' || step === 'back') view.updateEffect();
+  }
+
+  function sync() {
+    const params = read();
+    const breadcrumb = document.querySelector('#adai-breadcrumb .adai-transition');
+    if (breadcrumb) breadcrumb.value = transition.modeFor('profile', params);
+    if (panel.hidden) return;
     const active = view.isOpen && document.querySelector('#entity-view .ag-tools [aria-pressed="true"]');
     const layout = active ? active.dataset.layout : params.get('layout');
-    const effect = transition.currentMode();
+    for (const select of steps) {
+      select.value = transition.modeFor(select.dataset.step, params);
+      select.disabled = motion.matches;
+    }
     for (const button of panel.querySelectorAll('[data-gallery-option]')) {
       button.setAttribute('aria-pressed', String(button.dataset.galleryOption === layout));
     }
     for (const button of panel.querySelectorAll('[data-effect]')) {
-      button.setAttribute('aria-pressed', String(button.dataset.effect === effect));
-      button.disabled = motion.matches;
-    }
-    for (const button of steps) {
-      button.setAttribute('aria-pressed', String(transition.enabled(button.dataset.step)));
+      const uniform = steps.every((select) => select.value === button.dataset.effect);
+      button.setAttribute('aria-pressed', String(uniform));
       button.disabled = motion.matches;
     }
     const ready = view.isOpen && document.querySelector('#entity-view .ev-article[data-node-id]');
@@ -52,7 +70,7 @@
   function show(visible) {
     panel.hidden = !visible;
     panel.open = visible;
-    set('debug', visible ? '1' : null);
+    set({ debug: visible ? '1' : null });
     sync();
   }
   panel.hidden = read().get('debug') !== '1';
@@ -77,7 +95,7 @@
   panel.addEventListener('click', (event) => {
     const button = event.target.closest('button');
     if (!button || button.disabled) return;
-    const { galleryOption, effect, step } = button.dataset;
+    const { galleryOption, effect } = button.dataset;
     if (galleryOption) {
       // Use the real gallery toolbar so the selected work survives a switch.
       const native =
@@ -85,22 +103,10 @@
       if (native) {
         native.click();
         document.getElementById('entity-view').scrollTop = 0;
-      } else set('layout', galleryOption);
+      } else set({ layout: galleryOption });
     } else if (effect) {
-      set('transition', effect);
+      set({ transition: effect, steps: 'all' });
       view.updateEffect();
-      const select = document.querySelector('#adai-breadcrumb .adai-transition');
-      if (select) select.value = effect;
-    } else if (step) {
-      const selected = steps.filter((b) => {
-        const active = b.getAttribute('aria-pressed') === 'true';
-        return b === button ? !active : active;
-      });
-      set(
-        'steps',
-        selected.length === steps.length ? 'all' : selected.map((b) => b.dataset.step).join(',') || 'none'
-      );
-      if (step === 'profile' || step === 'back') view.updateEffect();
     } else if (button === replay) {
       sync();
       if (!view.replay()) {
@@ -112,10 +118,10 @@
     sync();
   });
   document.addEventListener('change', (event) => {
-    if (event.target.matches('.adai-transition')) {
-      choices.set('transition', event.target.value);
-      sync();
-    }
+    const select = event.target;
+    if (!select.matches('#adai-study select[data-step], #adai-breadcrumb .adai-transition')) return;
+    setDirection(select.dataset.step || 'profile', select.value);
+    sync();
   });
   document.addEventListener('click', (event) => {
     const layout = event.target.closest('.ag-tools [data-layout]');
