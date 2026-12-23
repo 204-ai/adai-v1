@@ -439,19 +439,27 @@
     const nodes = [], guides = [];
     const gap = compact ? focus + 8 : Math.max(focus + 26, title / 2 + 4);
     const order = groupsOf(items).flatMap((g) => g.ids);
-    const share = (room.l - gap) / (room.l + room.r - 2 * gap);
-    const cut = Math.round(order.length * share);
-    const left = order.slice(0, cut).reverse(), right = order.slice(cut);
-    const pitch = Math.min(
-      compact ? 26 : 48,
-      (room.l - gap) / Math.max(1, left.length),
-      (room.r - gap) / Math.max(1, right.length)
-    );
+    const spread = (end) => {
+      const cut = Math.round((order.length * (room.l - gap)) / (room.l + end - 2 * gap));
+      const left = order.slice(0, cut).reverse(), right = order.slice(cut);
+      const pitch = Math.min(
+        compact ? 26 : 48,
+        (room.l - gap) / Math.max(1, left.length),
+        (end - gap) / Math.max(1, right.length)
+      );
+      return { left, right, pitch };
+    };
+    // Slanted names lean out to the right, so the line stops short of the edge.
+    // Closer together than a line of type they hang straight down instead.
+    const tail = compact ? 40 : 84;
+    let plan = spread(room.r - tail);
+    const slanted = plan.pitch >= 15;
+    if (!slanted) plan = spread(room.r);
+    const { left, right, pitch } = plan;
     const reach = Math.max(left.length, right.length) * pitch + gap;
     const high = Math.min(room.t - (compact ? 12 : 20), reach / 2 + 30);
     const r = clamp(pitch / 2 - 2.5, 2.6, 15);
-    // Steeper names when they sit closer together than a line of type.
-    const angle = pitch < 15 ? Math.PI / 2 : Math.PI / 3;
+    const angle = slanted ? Math.PI / 3 : Math.PI / 2;
     const max = Math.min(180, (room.b - r - 16) / Math.sin(angle));
     const arch = (x0, x1, top) =>
       curve((t) => [
@@ -465,7 +473,7 @@
         nodes[i] = {
           x, y: 0, r: drawn,
           path: arch(0, x, (Math.abs(x) / reach) * high),
-          label: { dx: 0, dy: r + 8, align: 'left', angle, max, keep: true, size: pitch < 11 ? 9 : null },
+          label: { dx: 0, dy: r + 8, align: 'left', angle, max: slanted ? Math.min(max, (room.r - x) / Math.cos(angle)) : max, keep: true, size: pitch < 11 ? 9 : null },
         };
         const next = side[k + 1];
         if (next === undefined || items[next].edgeType !== items[i].edgeType) {

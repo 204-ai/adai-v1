@@ -102,6 +102,7 @@
   const MONO = "'SF Mono', monospace";
   const INK = '#E8E6E1', CONTESTED = '#d4a574';
   const HIDDEN = new Set(['CLASSIFIED_BY']);
+  const TOGGLE = '#adai-chrome-toggle';
   const PANELS = [
     '#adai-breadcrumb', '#adai-bookmarks', '#adai-edge-filter', '#adai-embed-strip', '#logotype',
     '#coordinates', '#vitals', '#rooms', '#archivist-bar', '#adai-study[open]',
@@ -145,9 +146,9 @@
 
   const urlOf = (node) => /^https?:/i.test(node?.cdn_image_url || '') || /^https?:/i.test(node?.image_url || '');
 
-  function panelsOf(axis) {
+  function panelsOf() {
     const rects = [];
-    for (const selector of axis ? [...PANELS, '#adai-chrome-toggle'] : PANELS) {
+    for (const selector of [...PANELS, TOGGLE]) {
       const el = document.querySelector(selector);
       if (!el) continue;
       const r = el.getBoundingClientRect();
@@ -155,7 +156,7 @@
       if (r.width * r.height < 1000 || r.height < 11) continue;
       if (selector === '#adai-embed-strip' && r.height < 60) continue;
       if (window.getComputedStyle(el).visibility === 'hidden') continue;
-      rects.push({ x0: r.left, y0: r.top, x1: r.right, y1: r.bottom });
+      rects.push({ x0: r.left, y0: r.top, x1: r.right, y1: r.bottom, toggle: selector === TOGGLE });
     }
     return rects;
   }
@@ -308,7 +309,10 @@
     // Panels open, close and grow. Look twice a second and make room.
     let room = seen.space;
     if (current !== seen.style || !seen.panels || now - seen.panels > 500) {
-      room = layouts.roomFor(width, height, { x: width / 2, y: height / 2 }, panelsOf(byId.get(current).axis), width <= 560 ? 16 : 32);
+      const panels = panelsOf(), { axis } = byId.get(current);
+      room = layouts.roomFor(width, height, { x: width / 2, y: height / 2 }, panels.filter((p) => axis || !p.toggle), width <= 560 ? 16 : 32);
+      seen.boxes = panels;
+      seen.boxKey = panels.map((p) => [p.x0, p.y0, p.x1, p.y1].map(Math.round)).join();
       for (const side of ['l', 'r', 't', 'b']) room[side] = Math.floor(room[side] / 8) * 8;
       seen.panels = now;
       seen.space = room;
@@ -614,8 +618,8 @@
       else taken.push({ x0: g.line[0], x1: g.line[g.line.length - 2], y0: g.line[1] - 3, y1: g.line[1] + 3 });
     }
     for (const body of bodies.values()) taken.push({ x0: body.x - body.r, x1: body.x + body.r, y0: body.y - body.r, y1: body.y + body.r, own: body });
-    const toggle = document.querySelector('#adai-chrome-toggle')?.getBoundingClientRect();
-    if (toggle?.width) taken.push({ x0: toggle.left - origin.x, x1: toggle.right - origin.x, y0: toggle.top - origin.y, y1: toggle.bottom - origin.y });
+    // Dots keep clear of the panels. A name beside one can still reach under.
+    for (const p of seen.boxes || []) taken.push({ x0: p.x0 - origin.x, x1: p.x1 - origin.x, y0: p.y0 - origin.y, y1: p.y1 - origin.y });
     const edge = { x0: 8 - origin.x, x1: width - 8 - origin.x, y0: 8 - origin.y, y1: height - 8 - origin.y };
     const list = [];
     const order = [...bodies.values()].sort(
@@ -656,7 +660,7 @@
     const { ctx, bundle, width, height } = env;
     if (scene.style.id === 'field') return;
     // Work out the spots once per arrangement, against its final positions.
-    const key = move ? '' : [seen.style, seen.room, bundle.inPlaceNeighbors.length, [...(bundle.activeFilters || [])].join(), bundle.focusedId].join('|');
+    const key = move ? '' : [seen.style, seen.room, seen.boxKey, bundle.inPlaceNeighbors.length, [...(bundle.activeFilters || [])].join(), bundle.focusedId].join('|');
     if (!move && labels.key !== key) labels = { key, list: placeNames(env) };
     if (move) labels = { key: '', list: [] };
     ctx.textBaseline = 'middle';

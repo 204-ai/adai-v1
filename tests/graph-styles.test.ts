@@ -103,6 +103,18 @@ it("lists everyone, under a heading in every column, when nothing has a year", (
   }
 });
 
+it("keeps the slanted names of Arcs inside the room", () => {
+  for (const phone of [false, true]) {
+    for (const count of [2, 9, 14, 30, 45, 100]) {
+      for (const node of run("arcs", neighbours(count), phone).nodes) {
+        const { angle, max } = node.label as unknown as { angle: number; max: number };
+        assert.ok(max >= 40, "room for a readable name");
+        assert.ok(node.x + max * Math.cos(angle) <= (phone ? PHONE : DESKTOP).r + 1);
+      }
+    }
+  }
+});
+
 it("reads a year from the ways the commons writes them", () => {
   assert.equal(L.yearOf("c.1974"), 1974);
   assert.equal(L.yearOf("2013–2017"), 2013);
