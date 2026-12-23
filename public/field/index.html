@@ -17,12 +17,12 @@
   <!-- Self-hosted Google Fonts (latin + latin-ext, font-display:swap) — no
        third-party round-trip to fonts.googleapis.com / fonts.gstatic.com. -->
   <link rel="stylesheet" href="/field-static/css/fonts.css?v=20260530a">
-  <link rel="stylesheet" href="/field-static/style.css?v=20261222k">
+  <link rel="stylesheet" href="/field-static/style.css?v=20261223a">
   <link rel="stylesheet" href="/field-static/style-archivist.css?v=20260610a">
   <link rel="stylesheet" href="/field-static/css/entity-view.css?v=20261222j">
   <link rel="stylesheet" href="/field-static/css/artist-gallery.css?v=20261223a">
   <link rel="stylesheet" href="/field-static/css/activity.css?v=20261023a">
-  <link rel="stylesheet" href="/field-static/css/study-picker.css?v=20261223a">
+  <link rel="stylesheet" href="/field-static/css/study-picker.css?v=20261223e">
 </head>
 <body>
   <div id="mopey"></div>
@@ -61,8 +61,9 @@
   </div>
 
   <details id="adai-study" hidden>
-    <summary>Study controls <kbd>D</kbd></summary>
+    <summary>Study<span class="study-word"> controls</span> <kbd>D</kbd> <span class="study-rate" aria-hidden="true"></span></summary>
     <button class="study-hide" aria-label="Hide study controls" title="Hide controls (D)">×</button>
+    <p class="study-meter" title="Frames over the last two seconds, and the display they are for"><span></span><span></span></p>
     <fieldset class="study-picker" data-picker="gallery"></fieldset>
     <fieldset class="study-picker" data-picker="graph" hidden></fieldset>
     <fieldset class="study-effects">
@@ -106,7 +107,8 @@
   <script defer src="/field-static/js-interface/entity-view.js?v=20261222j"></script>
   <script defer src="/field-static/js-interface/spatial-galleries.js?v=20261223a"></script>
   <script defer src="/field-static/js-interface/study-picker.js?v=20261223a"></script>
-  <script defer src="/field-static/js-interface/study-debug.js?v=20261223b"></script>
+  <script defer src="/field-static/js-interface/study-debug.js?v=20261223c"></script>
+  <script defer src="/field-static/js-interface/study-panel.js?v=20261223a"></script>
   <script defer src="/field-static/js-interface/chat-narrator.js?v=20261013a"></script>
   <script defer src="/field-static/js-interface/search-palette.js?v=20260513a"></script>
   <script defer src="/field-static/js-interface/archivist-chat.js?v=20261013a"></script>

@@ -36,21 +36,88 @@
 #adai-study .study-strip button[aria-pressed=true] { color: #c4e6ff; box-shadow: inset 0 -2px #86b5d5; }
 #adai-study .study-strip svg { display: block; width: 48px; height: 32px; }
 
-/* On a phone the panel has to stay below the graph's centre, so every row is as low as its controls allow. */
-@media (max-width: 640px) {
-  .study-going { margin-bottom: 2px; }
-  .study-going p { pointer-events: none; }
-  .study-picker:not(.is-alert) .study-going span { display: none; }
-  #adai-study .study-going button { min-height: 18px; line-height: 16px; }
-  #adai-study fieldset { margin-bottom: 3px; }
-  .study-strip { padding-bottom: 2px; }
-  /* The destination shares the heading's line. */
-  .study-picker[data-picker=gallery]:not(.is-alert) .study-going { position: relative; align-items: center; margin: -25px 0 5px 118px; }
+/* The live readout. Fixed widths, so a new number never moves or resizes the panel. */
+.study-meter { margin: 0 0 8px; font-size: 11px; line-height: 15px; color: #a4a4ab; font-variant-numeric: tabular-nums; }
+.study-meter span { display: block; height: 15px; overflow: hidden; white-space: nowrap; }
+.study-meter span:first-child { color: #d7d7df; }
+.study-rate { display: inline-block; width: 22ch; font-size: 11px; color: #a4a4ab; font-variant-numeric: tabular-nums; }
+#adai-study[open] .study-rate { display: none; }
+
+/* A short desktop window: the whole panel still fits without scrolling. */
+@media (min-width: 768px) and (min-height: 500px) and (max-height: 860px) {
+  #adai-study { max-height: calc(100dvh - var(--bottom-control-bottom) - 72px); }
+  #adai-study summary { line-height: 32px; }
+  #adai-study .study-hide { height: 32px; min-height: 32px; }
+  #adai-study fieldset { margin-bottom: 8px; }
+  #adai-study .study-effects button { min-height: 28px; }
+  #adai-study .study-steps { gap: 5px 10px; }
+  #adai-study select { height: 28px; margin-top: 2px; }
+}
+
+/* A tablet: at rest the bar is short and stands above the archivist's, whose send button it would cover. */
+@media (min-width: 768px) and (max-width: 1199px) and (min-height: 500px) {
+  body:not(.ev-locked) #adai-study:not([open]) { bottom: calc(var(--bottom-control-bottom) + 108px); }
+  #adai-study:not([open]) :is(.study-word, kbd) { display: none; }
+}
+/* Fingers need taller controls than a mouse does. */
+@media (min-width: 768px) and (min-height: 500px) and (pointer: coarse) {
+  #adai-study summary { line-height: 40px; }
+  #adai-study .study-hide { height: 40px; min-height: 40px; }
+  #adai-study :is(button, .study-effects button, .study-going button) { min-height: 40px; }
+  #adai-study .study-strip button { min-height: 52px; }
+  #adai-study select { height: 40px; font-size: 16px; }
+}
+
+/* A small screen: a bar at rest, a sheet when open. study-debug.js decides which with the same query. */
+@media (max-width: 767px), (max-height: 499px) {
+  #adai-study { bottom: calc(116px + env(safe-area-inset-bottom)); right: max(16px, env(safe-area-inset-right)); }
+  body.ev-locked #adai-study { bottom: max(12px, env(safe-area-inset-bottom)); }
+  /* Above the framed gallery's caption, and below the Field's introduction. Not body:has(): the logotype types all the
+     time, and every letter would make the browser look through the whole page again. */
+  body.ev-locked #adai-study[data-stage=Coil] { bottom: calc(84px + env(safe-area-inset-bottom)); }
+  body.field-study-panel #adai-intro { bottom: 174px !important; }
+  #adai-study:not([open]) .study-word { display: none; }
+  #adai-study .study-hide, #adai-study kbd { display: none; }
+  #adai-study summary { line-height: 44px; }
+  #adai-study[open], body.ev-locked #adai-study[open] {
+    inset: auto 0 0; width: auto; border-width: 1px 0 0; padding: 0 12px max(12px, env(safe-area-inset-bottom));
+    max-height: min(560px, 72dvh, 100dvh - 24px - env(safe-area-inset-top));
+  }
+  /* A graph is drawn around the middle of the screen: stay well below it (agreed with the graph styles). */
+  body:not(.ev-locked) #adai-study[open] { max-height: 40dvh; }
+  #adai-study[open] summary {
+    position: sticky; top: 0; z-index: 1; margin: 0 -12px; padding: 0 12px; background: #101013;
+    display: flex; justify-content: space-between;
+  }
+  #adai-study[open] summary::after { content: 'close'; color: #9fc8e3; }
+  #adai-study fieldset { margin-bottom: 8px; }
+  #adai-study button, #adai-study .study-going button { min-height: 44px; }
+  #adai-study .study-going { align-items: center; margin-bottom: 0; }
+  #adai-study .study-going button { min-width: 60px; border-color: transparent; }
+  #adai-study .study-strip button { min-width: 62px; min-height: 56px; }
   #adai-study fieldset.study-effects { grid-template-columns: repeat(6, minmax(0, 1fr)); }
-  #adai-study fieldset.study-effects legend { position: absolute; clip-path: inset(50%); }
-  #adai-study .study-effects button { font-size: 10px; }
-  #adai-study .study-steps label { display: flex; align-items: center; justify-content: space-between; font-size: 10px; white-space: nowrap; }
-  #adai-study .study-steps select { flex: 0 0 72px; height: 28px; margin: 0; padding: 0 0 0 4px; font-size: 10px; }
+  #adai-study :is(.study-effects, .study-steps) legend { position: absolute; clip-path: inset(50%); }
+  #adai-study .study-effects button { padding: 0; font-size: 11px; }
+  /* 16px: iOS zooms the page in on a smaller field. */
+  #adai-study select { height: 44px; font-size: 16px; }
+}
+@media (max-width: 420px) {
+  #adai-study fieldset.study-effects { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+/* A phone on its side: the sheet stands at the right edge, beside the centre. */
+@media (max-height: 499px) {
+  #adai-study { inset: auto auto calc(28px + env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left)); }
+  body.ev-locked #adai-study:not([open]) { left: 72px; }
+  /* No room for these lines: the bar and the archivist need it. */
+  #vitals { display: none; }
+  /* Beside the centre of the graph, not on it. */
+  #adai-intro { left: 16px !important; transform: none !important; max-width: 270px !important; }
+  body.field-study-panel #adai-intro { bottom: 120px !important; }
+  #adai-study[open], body.ev-locked #adai-study[open], body:not(.ev-locked) #adai-study[open] {
+    inset: 0 0 0 auto; width: calc(min(314px, 44vw) + env(safe-area-inset-right)); max-height: none;
+    border-width: 0 0 0 1px; padding-right: max(12px, env(safe-area-inset-right));
+  }
+  #adai-study fieldset.study-effects { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
 
 /* The framed gallery lies over the article, under the profile's own close button. */
@@ -64,7 +131,7 @@
 #entity-view:has(> .sg-frame) { overflow: hidden; }
 #entity-view:has(> .sg-frame.is-ready) :is(.ev-header-icons, .ev-rec) { visibility: hidden; }
 #entity-view:has(> .sg-frame) .ag-tools { position: absolute; z-index: 2; top: 24px; left: 24px; right: 24px; margin: 0; }
-@media (max-width: 640px) {
+@media (max-width: 768px) {
   #entity-view:has(> .sg-frame) .ag-tools { top: 56px; left: 12px; gap: 0 13px; }
   #entity-view:not(.ev-margin):has(> .sg-frame) .ev-close { top: 24px; left: 12px; transform: none; padding: 4px; }
   #entity-view:not(.ev-margin):has(> .sg-frame) .ev-close-key { display: none; }

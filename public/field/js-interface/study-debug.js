@@ -5,6 +5,8 @@
   const replay = panel.querySelector('.study-replay');
   const note = panel.querySelector('output');
   const motion = matchMedia('(prefers-reduced-motion: reduce)');
+  // Where the open panel is a sheet over the work (study-picker.css), it waits as a bar until asked for.
+  const small = matchMedia('(max-width: 767px), (max-height: 499px)');
   const transition = window.ADAI_PROFILE_TRANSITION;
   const view = window.ADAI_ENTITY_VIEW;
   const read = () => new URLSearchParams(location.search);
@@ -72,7 +74,7 @@
     sync();
   }
   panel.hidden = read().get('debug') !== '1';
-  panel.open = !panel.hidden;
+  panel.open = !panel.hidden && !small.matches;
   panel.querySelector('.study-hide').onclick = () => show(false);
   document.addEventListener('keydown', (event) => {
     if (
@@ -151,10 +153,14 @@
     { capture: true }
   );
   window.addEventListener('popstate', () => {
-    if (panel.hidden) panel.open = true;
+    if (panel.hidden) panel.open = !small.matches;
     panel.hidden = read().get('debug') !== '1';
     sync();
   });
   motion.addEventListener('change', sync);
+  // Turned or resized into a small screen: the sheet would cover what was being looked at.
+  small.addEventListener('change', () => {
+    if (small.matches) panel.open = false;
+  });
   sync();
 })();

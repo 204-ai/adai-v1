@@ -562,6 +562,13 @@ body.field-panning, body.field-panning * { cursor: grabbing !important; }
 }
 .adai-transition:focus-visible { outline: 1px solid #7eb8da; }
 @media (max-width: 520px) {
+  /* All six rooms in one row; a narrower phone scrolls it instead of losing the first off the left edge. */
+  #rooms {
+    left: 16px; gap: 8px; letter-spacing: 0; font-size: 11px;
+    justify-content: safe center; overflow-x: auto; scrollbar-width: none;
+  }
+  /* It lay under the archivist bar and the rooms, unreadable. */
+  #vitals { display: none; }
   #adai-breadcrumb {
     left: 8px !important;
     max-width: 144px !important;
@@ -747,29 +754,7 @@ body.ev-locked #adai-study { bottom: max(16px, env(safe-area-inset-bottom)); }
 #adai-study :is(button, select):hover:enabled, #adai-study :focus-visible { outline: 1px solid #9fc8e3; outline-offset: 1px; }
 #adai-study .study-replay { width: 100%; color: #9fc8e3; }
 #adai-study output { color: #aaaab2; font-size: 11px; }
-@media (max-width: 640px) {
-  #adai-study { bottom: 116px; max-height: calc(100dvh - 146px); font-size: 11px; }
-  #adai-study[open] { width: min(358px, calc(100vw - 32px)); padding: 0 8px 8px; }
-  #adai-study fieldset { margin-bottom: 4px; gap: 4px; }
-  #adai-study legend { margin-bottom: 2px; }
-  #adai-study fieldset:first-of-type { grid-template-columns: repeat(4, minmax(0, 1fr)); }
-  #adai-study fieldset button { padding: 0; }
-  #adai-study .study-hide { display: none; }
-  #adai-study[open] summary { margin-right: 0; }
-  #adai-study kbd { display: none; }
-  #adai-study button { min-height: clamp(29px, 5dvh - 12px, 40px); }
-  #adai-study summary { line-height: 30px; }
-  #adai-study .study-steps { gap: 4px 8px; }
-  #adai-study .study-steps legend { position: absolute; clip-path: inset(50%); }
-  #adai-study select { height: 30px; margin-top: 1px; }
-  body:not(.ev-locked) #adai-study { max-height: max(86px, 50dvh - 142px); }
-  body:not(.ev-locked) #adai-study output { display: none; }
-  @media (max-height: 860px) {
-    #adai-study fieldset:first-of-type legend {
-      position: absolute; clip-path: inset(50%);
-    }
-  }
-}
+/* Small screens: study-picker.css. */
 
 /* The Field behind the article stays in place. During a slide the
    transformed article would otherwise pull its fixed close button inside. */
