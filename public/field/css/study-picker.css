@@ -55,7 +55,7 @@
 }
 
 /* A tablet: at rest the bar is short and stands above the archivist's, whose send button it would cover. */
-@media (min-width: 768px) and (max-width: 1199px) and (min-height: 500px) {
+@media (min-width: 768px) and (max-width: 1239px) and (min-height: 500px) {
   body:not(.ev-locked) #adai-study:not([open]) { bottom: calc(var(--bottom-control-bottom) + 108px); }
   #adai-study:not([open]) :is(.study-word, kbd) { display: none; }
 }
@@ -108,8 +108,11 @@
 @media (max-height: 499px) {
   #adai-study { inset: auto auto calc(28px + env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left)); }
   body.ev-locked #adai-study:not([open]) { left: 72px; }
-  /* No room for these lines: the bar and the archivist need it. */
-  #vitals { display: none; }
+  /* No room for these lines. The embedding neighbours lay across the last relation filter; upright they are there. */
+  #vitals, #coordinates { display: none; }
+  #adai-embed-strip { display: none !important; }
+  /* Above the relation filters, not across the last one. */
+  #adai-chrome-toggle { top: 8px !important; right: 24px !important; transform: none !important; min-height: 40px; min-width: 44px; }
   /* Beside the centre of the graph, not on it. */
   #adai-intro { left: 16px !important; transform: none !important; max-width: 270px !important; }
   body.field-study-panel #adai-intro { bottom: 120px !important; }
