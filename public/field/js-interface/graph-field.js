@@ -3465,6 +3465,36 @@
     return best;
   }
 
+  // An open profile hides the Field, and so does the Coil gallery framed in it.
+  // Not while it still loads at opacity 0, while a transition runs, or in
+  // Margin, which leaves a strip of the Field visible.
+  function isFieldCovered() {
+    const view = document.getElementById('entity-view');
+    return !!view && view.classList.contains('is-open') && !view.classList.contains('ev-margin') &&
+      !view.hasAttribute('data-motion') && view.style.opacity !== '0';
+  }
+
+  // Tells the render loop when it can rest: the Field is covered and `state` (a
+  // list of values) has not changed for the longest move. The last picture stays
+  // on the canvas, so the way back starts from a finished one.
+  const COVERED_SETTLE_MS = 2500;
+  function createCoverPause() {
+    let since = null;
+    let last = [];
+    return (state) => {
+      const now = performance.now();
+      if (!isFieldCovered()) {
+        since = null;
+        return false;
+      }
+      if (since === null || state.some((value, i) => value !== last[i])) {
+        since = now;
+        last = state;
+      }
+      return now - since > COVERED_SETTLE_MS;
+    };
+  }
+
   // ---- render loop ----
   async function start(graph) {
     const canvas = ensureCanvas();
@@ -4156,7 +4186,13 @@
     bundle.getHoveredId = () => hoveredId;
     bundle.getSelectedId = () => selectedId;
 
+    const canRest = createCoverPause();
+
     function frame() {
+      if (canRest([bundle.focusedId, bundle.viewLevel, bundle.inPlaceNeighbors, w, h])) {
+        requestAnimationFrame(frame);
+        return;
+      }
       ctx.clearRect(0, 0, w, h);
       const hovId = bundle.getHoveredId();
       const selId = bundle.getSelectedId();
