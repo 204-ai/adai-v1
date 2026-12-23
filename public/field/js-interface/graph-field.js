@@ -2551,11 +2551,12 @@
     return { neighbors: ordered, layout, desiredById };
   }
 
-  function visibleAnchoredNeighbors(bundle, width, height) {
+  function visibleAnchoredNeighbors(bundle, width, height, focusPoint) {
     const visible = [];
     for (const item of bundle.inPlaceNeighbors || []) {
       const point = projectInPlaceItem(item);
       if (visiblePoint(point, width, height, CFG.IN_PLACE_ANCHOR_MARGIN)) {
+        item.fieldCurve = curveOnScreen(item.fieldBend, focusPoint, point);
         visible.push({ item, point });
       } else {
         item.labelBBox = null;
@@ -2648,6 +2649,24 @@
     }
 
     return { c1x, c1y, c2x, c2y };
+  }
+
+  // A thread keeps its bend in field units, so it moves and grows with the
+  // camera like the dots at its ends.
+  function bendOf(curve, from, to) {
+    const scale = from.scale || 1;
+    return curve && {
+      x1: (curve.c1x - from.x) / scale, y1: (curve.c1y - from.y) / scale,
+      x2: (curve.c2x - to.x) / scale, y2: (curve.c2y - to.y) / scale,
+    };
+  }
+
+  function curveOnScreen(bend, from, to) {
+    const scale = from.scale || 1;
+    return bend && {
+      c1x: from.x + bend.x1 * scale, c1y: from.y + bend.y1 * scale,
+      c2x: to.x + bend.x2 * scale, c2y: to.y + bend.y2 * scale,
+    };
   }
 
   function strokeFieldCurve(ctx, focusPoint, point, curve) {
@@ -2861,22 +2880,41 @@
     const focusedSim = bundle.simById?.get(bundle.focusedId);
     if (!focusedSim || !focusPoint) return [];
 
+    // Neighbours are matched to dots once, for the view the camera ends on, and
+    // ride along with the Field until then. While a finger or the mouse holds
+    // the camera that view is unknown: keep the matches and look again after.
+    const study = window.ADAI_FIELD_STUDY;
+    if (bundle.inPlaceAnchorKey && study?.isHeld) {
+      return visibleAnchoredNeighbors(bundle, width, height, focusPoint);
+    }
+    const view = study?.getRestTransform?.();
+    const project = view
+      ? (x, y, radius) => ({
+          x: view.left + (x * view.scale + view.x) * view.screenScale,
+          y: view.top + (y * view.scale + view.y) * view.screenScale,
+          radius: radius * view.scale * view.screenScale,
+          scale: view.scale * view.screenScale,
+        })
+      : (x, y, radius) => projectFieldAnchor({ x, y, radius });
+    const rest = Number.isFinite(focusedSim.bx) && Number.isFinite(focusedSim.by)
+      ? project(focusedSim.bx, focusedSim.by, focusedSim.bRad) : focusPoint;
+
     const key = [
       bundle.focusedId,
       width,
       height,
-      Math.round(focusPoint.x / 10),
-      Math.round(focusPoint.y / 10),
-      Math.round((focusPoint.scale || 1) * 10)
+      Math.round(rest.x / 10),
+      Math.round(rest.y / 10),
+      Math.round((rest.scale || 1) * 10)
     ].join(':');
     if (bundle.inPlaceAnchorKey === key && Array.isArray(bundle.inPlaceVisibleNeighbors)) {
-      return visibleAnchoredNeighbors(bundle, width, height);
+      return visibleAnchoredNeighbors(bundle, width, height, focusPoint);
     }
 
     const { neighbors, layout, desiredById } = orderedInPlaceNeighbors(graph, bundle, width, height);
     const registry = fieldRegistryDots();
     const candidates = [];
-    const clearance = Math.max(CFG.IN_PLACE_FOCUS_CLEARANCE, clamp(focusPoint.radius, 4, 18) * 3);
+    const clearance = Math.max(CFG.IN_PLACE_FOCUS_CLEARANCE, clamp(rest.radius, 4, 18) * 3);
 
     for (let i = 0; i < registry.length; i++) {
       const dot = registry[i];
@@ -2885,11 +2923,11 @@
       const radius = Number(dot.radius);
       if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(radius) || radius <= 0) continue;
 
-      const point = projectFieldAnchor({ x, y, radius });
+      const point = project(x, y, radius);
       if (!visiblePoint(point, width, height, CFG.IN_PLACE_ANCHOR_MARGIN)) continue;
 
-      const dx = point.x - focusPoint.x;
-      const dy = point.y - focusPoint.y;
+      const dx = point.x - rest.x;
+      const dy = point.y - rest.y;
       const screenDistance = Math.hypot(dx, dy);
       if (screenDistance < clearance) continue;
 
@@ -2930,9 +2968,9 @@
       // Clamp targets to stay inside the viewport (the elliptical layouts
       // reach for the edges; an off-centre focus must not push them past).
       // Top/bottom insets are deeper — they clear the chrome bands.
-      const targetX = clamp(focusPoint.x + dx, inset, width - inset);
-      const targetY = clamp(focusPoint.y + dy, insetTop, height - insetBottom);
-      const targetDistance = Math.hypot(targetX - focusPoint.x, targetY - focusPoint.y);
+      const targetX = clamp(rest.x + dx, inset, width - inset);
+      const targetY = clamp(rest.y + dy, insetTop, height - insetBottom);
+      const targetDistance = Math.hypot(targetX - rest.x, targetY - rest.y);
 
       // Two-tier pick: prefer the best candidate that keeps MIN_SEP from every
       // already-chosen anchor; fall back to the best remaining one (stacking
@@ -2992,9 +3030,11 @@
         item.fieldAnchor = null;
       }
 
+      const anchor = item.fieldAnchor?.point || projectInPlaceItem(item);
+      item.fieldBend = anchor && bendOf(buildFieldCurve(rest, anchor, candidates, width, height), rest, anchor);
       const point = projectInPlaceItem(item);
       if (visiblePoint(point, width, height, CFG.IN_PLACE_ANCHOR_MARGIN)) {
-        item.fieldCurve = buildFieldCurve(focusPoint, point, candidates, width, height);
+        item.fieldCurve = curveOnScreen(item.fieldBend, focusPoint, point);
         visible.push({ item, point });
       } else {
         item.labelBBox = null;

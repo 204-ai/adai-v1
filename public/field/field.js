@@ -629,6 +629,9 @@
       renderDetailCanvas(renderMode);
     }
 
+    // Where the running flight ends.
+    let destination = camera;
+
     function animateCamera(targetCamera, onComplete, renderMode = 'zoom', instant = false) {
       if (animationFrame) cancelAnimationFrame(animationFrame);
       if (instant) {
@@ -638,6 +641,7 @@
         return;
       }
       const from = { ...camera };
+      destination = constrainCamera(targetCamera);
       const start = performance.now();
       lastDetailMotionFrame = 0;
 
@@ -793,6 +797,13 @@
       // Relative camera zoom (1 at rest). The graph overlay reads this so it can
       // scale the constellation in lockstep with the bitmap instead of hiding it.
       get zoomScale() { return camera.scale; },
+      // getTransform() for the view a running flight ends on.
+      getRestTransform() {
+        const now = getTransform();
+        return now && animationFrame ? { ...now, ...destination } : now;
+      },
+      // A finger or the mouse is moving the camera, so where it ends is unknown.
+      get isHeld() { return !!(drag?.moved || pinch); },
       get isZoomed() { return zoomed; }
     };
 
