@@ -328,6 +328,31 @@
   // works and we can drawImage onto canvas without tainting it.
   const __imgCache = new Map();
   let imagesLoaded = 0;
+
+  // A picture is drawn as a small circle, at a new radius in almost every frame
+  // of a flight. Drawing the full file each time decodes it on the main thread
+  // and stalls the flight. So a copy at the largest size a circle needs is made
+  // off the main thread, three at a time, before the picture counts as ready.
+  const _smallThumbs = new WeakMap();
+  const _shrinkLanes = [Promise.resolve(), Promise.resolve(), Promise.resolve()];
+  let _shrinkTurn = 0;
+  async function shrinkThumb(img, url) {
+    const w = img.naturalWidth, h = img.naturalHeight;
+    const scale = (2 * CFG.THUMB_HERO_RADIUS * Math.min(window.devicePixelRatio || 1, 2)) / Math.min(w, h);
+    if (!(scale < 1) || !window.createImageBitmap) return;
+    // From the file, not from `img`: only then is it decoded elsewhere.
+    const reply = await fetch(url, { mode: 'cors', credentials: 'same-origin' });
+    if (!reply.ok) return;
+    _smallThumbs.set(img, await createImageBitmap(await reply.blob(), {
+      resizeWidth: Math.round(w * scale), resizeHeight: Math.round(h * scale), resizeQuality: 'medium',
+    }));
+  }
+  function queueShrink(img, url) {
+    const lane = _shrinkTurn++ % _shrinkLanes.length;
+    // Without a copy (an SVG, a failed request) the picture itself is drawn.
+    return (_shrinkLanes[lane] = _shrinkLanes[lane].then(() => shrinkThumb(img, url)).catch(() => {}));
+  }
+
   function getImageFor(node) {
     if (!node || !CFG.THUMB_TYPES.includes(node.type)) return null;
     const url = pickImageUrl(node);
@@ -337,7 +362,11 @@
       const img = new Image();
       img.crossOrigin = 'anonymous';
       entry = { img, status: 'loading' };
-      img.addEventListener('load', () => { entry.status = 'ready'; imagesLoaded++; });
+      img.addEventListener('load', async () => {
+        await queueShrink(img, url);
+        entry.status = 'ready';
+        imagesLoaded++;
+      });
       img.addEventListener('error', () => { entry.status = 'error'; });
       img.src = url;
       __imgCache.set(url, entry);
@@ -409,7 +438,7 @@
     octx.arc(c, c, rr, 0, Math.PI * 2);
     octx.closePath();
     octx.clip();
-    octx.drawImage(img, c - dw / 2, c - dh / 2, dw, dh);
+    octx.drawImage(_smallThumbs.get(img) || img, c - dw / 2, c - dh / 2, dw, dh);
     // ring (drawn inside the clip so it never bleeds past the circle edge)
     octx.lineWidth = CFG.THUMB_RING_WIDTH * 2; // half is clipped away → hairline
     octx.strokeStyle = 'rgba(255,255,255,0.85)';
