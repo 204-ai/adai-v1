@@ -174,7 +174,27 @@
       data[i + 5] = 0.012 + 0.105 * data[i + 5] + 0.062 * noise;
       data[i + 6] = 0.155 + 0.095 * Math.sin(data[i + 1] * 0.018 + data[i] * 0.006) + 0.09 * (noise - 0.5);
     }
-    return (ctx, time) => {
+    // Once the last dot has landed the print stands still: draw it one time and
+    // put that picture down until the image takes over.
+    let landed = 0,
+      still = null;
+    for (let i = 5; i < data.length; i += 8) landed = Math.max(landed, data[i] + 0.29);
+    return function print(ctx, time) {
+      if (time > landed) {
+        if (!still) {
+          still = document.createElement('canvas');
+          still.width = ctx.canvas.width;
+          still.height = ctx.canvas.height;
+          const once = still.getContext('2d');
+          once.setTransform(ctx.getTransform());
+          print(once, landed);
+        }
+        ctx.save();
+        ctx.resetTransform();
+        ctx.drawImage(still, 0, 0);
+        ctx.restore();
+        return;
+      }
       ctx.fillStyle = '#efece5';
       for (let i = 0; i < data.length; i += 8) {
         const t = smooth(0, 0.29, time - data[i + 5]);

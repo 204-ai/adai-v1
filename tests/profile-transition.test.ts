@@ -13,8 +13,10 @@ function field({ reduced = false, missing = false, blocked = false, mode = "dith
     canvas: { style: {} },
     createRadialGradient: () => ({ addColorStop() {} }),
     scale() {}, clearRect() {}, beginPath() {}, arc() {}, fill() {},
+    save() {}, restore() {}, resetTransform() {}, setTransform() {}, getTransform: () => ({}),
     fillRect(...rect: number[]) { cells.push(rect); },
-    drawImage(_: unknown, ...rect: number[]) { images.push(rect); },
+    // A canvas put down whole, with no size of its own, is the print and not an artwork.
+    drawImage(_: unknown, ...rect: number[]) { if (rect.length > 2) images.push(rect); },
     getImageData(_: number, __: number, w: number, h: number) {
       if (blocked) throw new Error("tainted canvas");
       return { data: new Uint8ClampedArray(w * h * 4).fill(160) };
@@ -86,6 +88,8 @@ it("starts at projected Field coordinates, forms a print and docks to the contai
   const print = f.paint(1600);
   assert.ok(print.cells.length > 1);
   assert.equal(print.images.length, 0);
+  // Every dot has landed: from here the finished print is reused, not drawn dot by dot.
+  assert.equal(f.paint(1700).cells.length, 1, "only the backdrop");
   assert.deepEqual(f.paint(3080).images, [[200, 100, 200, 200]]);
   f.paint(3200);
   assert.equal(f.attached(), false);
