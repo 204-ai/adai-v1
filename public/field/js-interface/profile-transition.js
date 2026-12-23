@@ -809,7 +809,10 @@
   }
 
   function applyMode(overlay) {
-    overlay.classList.toggle('ev-margin', modeFor('profile') === 'margin' || modeFor('back') === 'margin');
+    const margin = modeFor('profile') === 'margin' || modeFor('back') === 'margin';
+    overlay.classList.toggle('ev-margin', margin);
+    // With ev-locked (a profile is open), this hides the Field's controls beside the page.
+    document.body.classList.toggle('ev-margin-mode', margin);
   }
 
   function begin(overlay, origin, { onReturn = null, target = null } = {}) {

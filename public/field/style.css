@@ -760,7 +760,9 @@ body.ev-locked #adai-study { bottom: max(16px, env(safe-area-inset-bottom)); }
    transformed article would otherwise pull its fixed close button inside. */
 #entity-view[data-motion=margin] .ev-close { visibility: hidden; }
 #entity-view.ev-margin[data-motion=margin] .ev-header-icons { top: 16px; }
-body:has(#entity-view.ev-margin.is-open) :is(#adai-breadcrumb, #adai-edge-filter, #adai-embed-strip, #archivist-bar, #rooms, #adai-intro) {
+/* Classes on the body, not body:has(#entity-view…): with that the browser restyled the whole page after every change
+   to it, and sketch-brand.js writes its readouts in every frame once a mouse has moved. */
+body.ev-locked.ev-margin-mode :is(#adai-breadcrumb, #adai-edge-filter, #adai-embed-strip, #archivist-bar, #rooms, #adai-intro) {
   visibility: hidden;
 }
 /* Margin leaves the neighbourhood visible as a single return target. */

@@ -9,6 +9,7 @@ function field({ reduced = false, missing = false, blocked = false, mode = "dith
   let frame: ((ms: number) => void) | undefined;
   let attached = false;
   const cells: number[][] = [], images: number[][] = [];
+  const bodyClasses = new Set<string>();
   const ctx = {
     canvas: { style: {} },
     createRadialGradient: () => ({ addColorStop() {} }),
@@ -28,7 +29,10 @@ function field({ reduced = false, missing = false, blocked = false, mode = "dith
       style: {}, setAttribute() {}, getContext: () => ctx,
       remove() { attached = false; },
     }),
-    body: { appendChild() { attached = true; } },
+    body: {
+      appendChild() { attached = true; },
+      classList: { toggle(key: string, on: boolean) { on ? bodyClasses.add(key) : bodyClasses.delete(key); } },
+    },
   });
   const image = {
     currentSrc: "image.jpg", complete: true, closest: () => null,
@@ -59,7 +63,7 @@ function field({ reduced = false, missing = false, blocked = false, mode = "dith
   });
   const entrance = api.begin(overlay, { x: 15, y: 46 });
   return {
-    api, entrance, overlay, window, image, attached: () => attached,
+    api, entrance, overlay, window, image, bodyClasses, attached: () => attached,
     paint(ms: number) {
       cells.length = images.length = 0;
       frame?.(ms);
@@ -353,7 +357,7 @@ it("replays the profile choice and switches to a different return even midway th
 
 it("keeps the profile margin stable if either profile direction uses it", () => {
   const f = field({ steps: "none" });
-  const states: boolean[] = [];
+  const states: boolean[] = [], onBody: boolean[] = [];
   const overlay = { classList: { toggle: (key: string, value: boolean) => {
     assert.equal(key, "ev-margin");
     states.push(value);
@@ -361,6 +365,8 @@ it("keeps the profile margin stable if either profile direction uses it", () => 
   for (const steps of ["graph:margin,home:margin", "profile:margin,back:point", "back:margin", "none"]) {
     f.window.location.search = "?steps=" + steps;
     f.api.applyMode(overlay);
+    onBody.push(f.bodyClasses.has("ev-margin-mode"));
   }
+  assert.deepEqual(onBody, [false, true, true, false]);
   assert.deepEqual(states, [false, true, true, false]);
 });
