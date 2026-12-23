@@ -1,6 +1,50 @@
-// Display the artist's existing works as a wall, a slide sequence or an index.
+// Display the artist's existing works in one of several formations.
 // Keep the original article and its node links intact in every layout.
+//
+// original, wall, carousel and catalogue are laid out by the stylesheet. The
+// others are placed from galleries/geometry.js: each picture and its title
+// get a position inside the same .ev-works. galleries/morph.js then moves the
+// works from where they were. The list of formations is galleries/formations.js.
 (() => {
+  const geometry = window.ADAI_GALLERY_GEOMETRY;
+  const morph = window.ADAI_GALLERY_MORPH;
+  const NATIVE = ['original', 'wall', 'carousel', 'catalogue'];
+  // Pointing or tabbing changes the title only, nothing moves.
+  const STILL = ['contact', 'years', 'tone'];
+  const FOCUS = ['lead', 'salon', 'orbit', 'pair', 'strip', 'depth'];
+  const SWITCH = 620,
+    STEP = 460;
+  // Proportions and lightness by image address, kept while the page is open
+  // so that a second visit is laid out correctly from the first frame.
+  const ratios = new Map();
+  const tones = new Map();
+
+  function lightness(image) {
+    const canvas = document.createElement('canvas');
+    canvas.width = canvas.height = 12;
+    const ctx = canvas.getContext('2d', { willReadFrequently: true });
+    try {
+      ctx.fillStyle = '#0c0c0e';
+      ctx.fillRect(0, 0, 12, 12);
+      ctx.drawImage(image, 0, 0, 12, 12);
+      const { data } = ctx.getImageData(0, 0, 12, 12);
+      let sum = 0;
+      for (let i = 0; i < data.length; i += 4)
+        sum += data[i] * 0.2126 + data[i + 1] * 0.7152 + data[i + 2] * 0.0722;
+      return sum / (144 * 255);
+    } catch {
+      return null; // an unreadable image waits with the missing ones
+    }
+  }
+
+  // The year shown beside a work, or the one closing a citation.
+  function yearOf(item) {
+    const shown = item.querySelector('.ev-work-year')?.textContent.match(/\d{4}/);
+    const cited = item.querySelector('.ev-work-title')?.textContent.match(/\([^()]*\b((?:19|20)\d\d)\)\s*$/);
+    const year = shown ? shown[0] : cited?.[1];
+    return year ? Number(year) : null;
+  }
+
   function mount(overlay) {
     const article = overlay.querySelector('.ev-article');
     const books = article?.querySelector('.ev-publications');
@@ -9,6 +53,8 @@
     const items = [...works.querySelectorAll('.ev-work')];
     const images = items.map((item) => item.querySelector('.ev-work-img img'));
     if (!images.some(Boolean)) return;
+    const boxes = items.map((item) => item.querySelector('.ev-work-img'));
+    const bodies = items.map((item) => item.querySelector('.ev-work-body'));
 
     const section = works.closest('.ev-section');
     const original = document.createComment('works');
@@ -17,13 +63,30 @@
     const toolbar = document.createElement('nav');
     toolbar.className = 'ag-tools';
     toolbar.setAttribute('aria-label', 'Artist layout');
-    toolbar.innerHTML = `
-      <button data-layout="original">original</button>
-      <button data-layout="wall">full wall</button>
-      <button data-layout="carousel">carousel</button>
-      <button data-layout="catalogue">catalogue</button>`;
+    const row = document.createElement('div'); // scrolls sideways on a phone
+    for (const { id, label, thumb, note } of window.ADAI_GALLERY_FORMATIONS) {
+      // Other galleries share the list. The toolbar only holds page layouts.
+      if (!NATIVE.includes(id) && !geometry.has(id)) continue;
+      const button = document.createElement('button');
+      button.dataset.layout = id;
+      button.title = note;
+      button.setAttribute('aria-label', label);
+      button.innerHTML = thumb;
+      row.append(button);
+    }
+    const tools = [...row.children];
+    const name = document.createElement('span');
+    name.className = 'ag-name';
+    name.setAttribute('aria-hidden', 'true');
+    toolbar.append(row, name);
     article.prepend(toolbar);
-    const tools = [...toolbar.querySelectorAll('button')];
+    const nameOf = (button) => button?.getAttribute('aria-label').toLowerCase() || '';
+    const showName = (button) => {
+      name.textContent = nameOf(button || tools.find((b) => b.dataset.layout === layout));
+    };
+    toolbar.addEventListener('pointerover', (e) => showName(e.target.closest('button')));
+    toolbar.addEventListener('pointerleave', () => showName());
+
     const heading = document.createElement('div');
     heading.className = 'ag-heading';
     const kind = books ? 'publication' : 'work';
@@ -46,20 +109,183 @@
     const after = adjacent(1, 'Show next work');
     const counter = controls.querySelector('span');
     const count = (n) => String(n).padStart(2, '0');
+    const wrap = (n) => (n + items.length) % items.length;
     let index = images.findIndex(Boolean);
+    let mate = index; // the companion in a pair
     let layout;
+    let order = null; // reading order where it is not the works' own
     let touch;
-    function select(n) {
-      index = (n + items.length) % items.length;
-      const current = items[index];
+    const placed = () => geometry.has(layout);
+
+    // ---------- Proportions ----------
+    const dates = items.map(yearOf);
+    function ratioOf(i) {
+      const image = images[i];
+      if (!image) return books ? 0.72 : 1;
+      if (image.naturalWidth) ratios.set(image.src, image.naturalWidth / image.naturalHeight);
+      else if (!ratios.has(image.src)) {
+        // The graph the visitor came through has often loaded it already.
+        const id = items[i].querySelector('a[data-node-id]')?.dataset.nodeId;
+        const known = id && window.ADAI_GRAPH_FIELD?.thumbnailForNode?.(id);
+        if (known?.naturalWidth) ratios.set(image.src, known.naturalWidth / known.naturalHeight);
+      }
+      return Math.max(0.3, Math.min(4, ratios.get(image.src) || (books ? 0.72 : 1)));
+    }
+    function toneOf(i) {
+      const image = images[i];
+      if (!image) return null;
+      if (!tones.has(image.src) && image.complete && image.naturalWidth) tones.set(image.src, lightness(image));
+      // Not loaded yet: in the middle until it can be read.
+      return tones.has(image.src) ? tones.get(image.src) : 0.5;
+    }
+
+    // ---------- Placing ----------
+    const labels = document.createElement('div');
+    labels.className = 'ag-labels';
+    let width = 0,
+      room = 0;
+    // The height left on the first screen below the title and toolbar.
+    function measure() {
+      const top = works.getBoundingClientRect().top - overlay.getBoundingClientRect().top + overlay.scrollTop;
+      width = works.clientWidth;
+      room = Math.max(width < 640 ? 400 : 420, Math.min(1000, innerHeight - top - 20));
+    }
+    const px = (style, box) => {
+      for (const [key, value] of Object.entries(box)) style[key] = value == null ? '' : value + 'px';
+    };
+    function place() {
+      if (!width) measure();
+      let captionWidth;
+      const result = geometry.arrange(layout, {
+        ratios: items.map((_, i) => ratioOf(i)),
+        W: width,
+        H: room,
+        gap: width < 640 ? 8 : Math.max(12, Math.min(22, width * 0.014)),
+        narrow: width < 640,
+        index,
+        mate,
+        years: dates,
+        tones: layout === 'tone' ? items.map((_, i) => toneOf(i)) : [],
+        captionHeight(i, w) {
+          if (captionWidth !== w) {
+            captionWidth = w;
+            for (const body of bodies) body.style.width = w + 'px';
+          }
+          return bodies[i].offsetHeight;
+        },
+      });
+      order = result.order || null;
+      works.style.height = result.height + 'px';
+      result.frames.forEach((frame, i) => {
+        px(boxes[i].style, { left: frame.x, top: frame.y, width: frame.w, height: frame.h });
+        boxes[i].style.zIndex = frame.z ?? '';
+        boxes[i].style.display = frame.hidden ? 'none' : '';
+        const caption = result.captions[i];
+        // A title that is not shown stays under its work, so that tabbing to
+        // it scrolls to the right place.
+        const at = caption || { x: frame.x, y: frame.y, w: Math.max(40, frame.w) };
+        px(bodies[i].style, { left: at.x, top: at.y, width: at.w });
+        bodies[i].style.textAlign = at.align || '';
+        bodies[i].classList.toggle('ag-quiet', !caption);
+      });
+      labels.replaceChildren(
+        ...result.labels.map(({ text, x, y, w }) => {
+          const label = document.createElement('span');
+          label.textContent = text;
+          px(label.style, { left: x, top: y, width: w });
+          return label;
+        })
+      );
+      if (result.labels.length) works.append(labels);
+      else labels.remove();
+    }
+    function unplace() {
+      works.style.height = '';
+      labels.remove();
+      for (const element of [...boxes, ...bodies]) {
+        for (const key of ['left', 'top', 'width', 'height', 'zIndex', 'display', 'textAlign']) element.style[key] = '';
+        element.classList.remove('ag-quiet');
+      }
+    }
+
+    // ---------- Moving ----------
+    // The picture that stands for a work on screen: its own box, the large
+    // catalogue preview, or the copy beside a carousel slide.
+    function standIn(i) {
+      if (layout === 'catalogue' && i === index) return preview.querySelector('img');
+      if (layout === 'carousel' && i !== index) {
+        if (i === wrap(index - 1) && before.isConnected && !before.hidden) return before;
+        if (i === wrap(index + 1) && after.isConnected && !after.hidden) return after;
+      }
+      return boxes[i];
+    }
+    const pictures = () => items.map((_, i) => morph.pictureRect(standIn(i), images[i] && ratioOf(i)));
+    let from = null;
+    let next = 0;
+    // Run a change and move every work from its old place to the new one.
+    // Positions are read just before the next paint, once a caller has also
+    // finished scrolling.
+    function change(apply, duration) {
+      const quiet = bodies.map((body) => body.classList.contains('ag-quiet') || !body.offsetParent);
+      from ||= layout ? pictures() : null;
+      for (const element of [...boxes, ...bodies, before, after]) morph.stop(element);
+      works.style.transform = '';
+      apply();
+      if (!from) return;
+      cancelAnimationFrame(next);
+      next = requestAnimationFrame(() => {
+        const start = from;
+        from = null;
+        if (!article.isConnected) return;
+        const end = pictures();
+        items.forEach((_, i) => morph.move(standIn(i), start[i], end[i], duration));
+        if (layout === 'catalogue') morph.show(boxes[index]);
+        bodies.forEach((body, i) => {
+          if (body.classList.contains('ag-quiet')) return;
+          if (duration === SWITCH || quiet[i]) morph.show(body, 200, duration * 0.45);
+        });
+        if (duration === SWITCH && labels.isConnected) morph.show(labels, 200, duration * 0.45);
+      });
+    }
+
+    function mark() {
       works.querySelector('.ag-current')?.classList.remove('ag-current');
-      current.classList.add('ag-current');
-      counter.textContent = count(index + 1) + ' / ' + count(items.length);
+      items[index].classList.add('ag-current');
+      const shown = layout === 'pair' ? mate : index;
+      counter.textContent = count(shown + 1) + ' / ' + count(items.length);
+      // profile-transition.js leads with the image inside .ag-preview.
+      boxes.forEach((box, i) => box.classList.toggle('ag-preview', placed() && i === index));
+    }
+    function select(n) {
+      n = wrap(n);
+      if (placed()) {
+        if (layout === 'pair') {
+          if (n === index || n === mate) return;
+          change(() => {
+            mate = n;
+            mark();
+            place();
+          }, STEP);
+          return;
+        }
+        if (n === index) return;
+        const apply = () => {
+          index = n;
+          mark();
+          if (layout !== 'columns') place();
+        };
+        if (FOCUS.includes(layout)) change(apply, STEP);
+        else apply();
+        return;
+      }
+      index = n;
+      mark();
+      const current = items[index];
       if (layout === 'carousel') {
         if (images[index]) images[index].loading = 'eager';
         if (items.length > 2) {
           [before, after].forEach((button, i) => {
-            const image = images[(index + (i ? 1 : -1) + items.length) % items.length];
+            const image = images[wrap(index + (i ? 1 : -1))];
             button.hidden = !image;
             if (image) button.replaceChildren(image.cloneNode());
           });
@@ -81,42 +307,76 @@
         } else preview.textContent = 'Image unavailable';
       }
     }
-    function render(next) {
-      layout = tools.some((b) => b.dataset.layout === next) ? next : 'original';
-      tools.forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.layout === layout)));
+    function step(by) {
+      if (layout === 'pair') {
+        if (items.length < 3) return;
+        let n = wrap(mate + by);
+        if (n === index) n = wrap(n + by);
+        select(n);
+      } else if (order) select(order[wrap(order.indexOf(index) + by)]);
+      else select(index + by);
+    }
+    function render(id) {
+      layout = tools.some((b) => b.dataset.layout === id) ? id : 'original';
+      for (const b of toolbar.querySelectorAll('[data-layout]'))
+        b.setAttribute('aria-pressed', String(b.dataset.layout === layout));
+      showName();
       heading.remove();
       controls.remove();
       preview.remove();
       before.remove();
       after.remove();
+      unplace();
+      width = 0;
       section.classList.toggle('ag-section', layout !== 'original');
+      section.classList.toggle('ag-placed', placed());
+      section.classList.toggle('ag-line', placed() && layout !== 'columns');
+      section.classList.toggle('ag-still', STILL.includes(layout));
       section.classList.toggle('ag-books', Boolean(books) && layout === 'wall');
       section.classList.toggle('ag-many', layout === 'wall' && items.length > 8);
       if (layout === 'original') {
         delete article.dataset.gallery;
+        mark();
         if (books) books.content.append(section);
         else original.after(section);
         return;
       }
       article.dataset.gallery = layout;
       divider.before(heading, section);
-      if (layout === 'carousel' && items.length > 1) heading.prepend(controls);
+      const steps = layout === 'carousel' || (placed() && layout !== 'columns');
+      if (steps && items.length > 1) heading.prepend(controls);
       if (layout === 'catalogue') section.append(preview);
-      select(index);
+      if (!placed()) return select(index);
+      if (layout === 'pair') mate = items.length > 1 ? wrap(index + 1) : index;
+      // Every work is in view or about to be, and a late one would move the rest.
+      for (const image of images) if (image) image.loading = 'eager';
+      mark();
+      place();
     }
+    function announce() {
+      window.dispatchEvent(new CustomEvent('adai:gallery-layout', { detail: { id: layout } }));
+    }
+
+    const reach = (button, behavior) =>
+      row.scrollTo({ left: button.offsetLeft - (row.clientWidth - button.offsetWidth) / 2, behavior });
     for (const button of tools)
       button.onclick = () => {
-        render(button.dataset.layout);
+        // Another gallery may have taken over the switcher; then the layout behind it can be chosen again.
+        if (button.getAttribute('aria-pressed') === 'true') return;
+        change(() => render(button.dataset.layout), SWITCH);
         const url = new URL(location.href);
         url.searchParams.set('layout', layout);
         history.replaceState(history.state, '', url);
+        reach(button, 'smooth');
+        announce();
       };
-    controls.firstElementChild.onclick = () => select(index - 1);
-    controls.lastElementChild.onclick = () => select(index + 1);
+    controls.firstElementChild.onclick = () => step(-1);
+    controls.lastElementChild.onclick = () => step(1);
+    const stepping = () => controls.isConnected;
     // Keep handlers scoped to this article so a replacement releases them.
     const keys = (e) => {
       if (
-        layout !== 'carousel' ||
+        !stepping() ||
         e.altKey ||
         e.ctrlKey ||
         e.metaKey ||
@@ -125,13 +385,16 @@
         return;
       if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
       e.preventDefault();
-      select(index + (e.key === 'ArrowLeft' ? -1 : 1));
+      step(e.key === 'ArrowLeft' ? -1 : 1);
     };
     if (overlay.classList.contains('is-page')) document.addEventListener('keydown', keys);
     else {
       article.addEventListener('keydown', keys);
       overlay.querySelector('.ev-close')?.addEventListener('keydown', keys);
     }
+
+    // ---------- Touch, wheel and pointer ----------
+    const swipes = () => layout === 'carousel' || FOCUS.includes(layout);
     works.addEventListener(
       'touchstart',
       (e) => {
@@ -139,35 +402,129 @@
       },
       { passive: true }
     );
+    // The strip follows the finger. The others wait for the end of a swipe.
     works.addEventListener(
-      'touchend',
+      'touchmove',
       (e) => {
-        if (!touch || layout !== 'carousel') return;
-        const dx = e.changedTouches[0].clientX - touch.clientX;
-        const dy = e.changedTouches[0].clientY - touch.clientY;
-        if (Math.abs(dx) > 45 && Math.abs(dx) > Math.abs(dy) * 1.25) select(index + (dx < 0 ? 1 : -1));
-        touch = null;
+        if (!touch || layout !== 'strip') return;
+        const dx = e.touches[0].clientX - touch.clientX;
+        const dy = e.touches[0].clientY - touch.clientY;
+        if (Math.abs(dx) > Math.abs(dy)) works.style.transform = `translateX(${dx}px)`;
       },
       { passive: true }
     );
+    const release = (e) => {
+      if (!touch || !swipes()) return;
+      const dx = e.changedTouches[0].clientX - touch.clientX;
+      const dy = e.changedTouches[0].clientY - touch.clientY;
+      touch = null;
+      const far = e.type === 'touchend' && Math.abs(dx) > 45 && Math.abs(dx) > Math.abs(dy) * 1.25;
+      if (layout === 'strip') {
+        if (!works.style.transform) return;
+        // Settle on the work nearest the middle, or at least the next one.
+        const middle = works.parentElement.getBoundingClientRect().left + width / 2;
+        const gaps = boxes.map((box) => {
+          const rect = box.getBoundingClientRect();
+          return Math.abs(rect.left + rect.width / 2 - middle);
+        });
+        let n = gaps.indexOf(Math.min(...gaps));
+        if (n === index) n = Math.max(0, Math.min(items.length - 1, index + (dx < 0 ? 1 : -1)));
+        if (far && n !== index) select(n);
+        else change(() => {}, STEP);
+      } else if (far) step(dx < 0 ? 1 : -1);
+    };
+    works.addEventListener('touchend', release, { passive: true });
+    works.addEventListener('touchcancel', release, { passive: true });
+    // Sideways on a trackpad: one step for each push.
+    let push = 0,
+      rested = 0;
+    works.addEventListener(
+      'wheel',
+      (e) => {
+        if (!FOCUS.includes(layout) || Math.abs(e.deltaX) <= Math.abs(e.deltaY)) return;
+        e.preventDefault();
+        if (e.timeStamp < rested) return;
+        push += e.deltaX;
+        if (Math.abs(push) < 40) return;
+        step(push > 0 ? 1 : -1);
+        push = 0;
+        rested = e.timeStamp + 260;
+      },
+      { passive: false }
+    );
+    // Where one work leads, the first click brings a work forward and the
+    // second opens it. Without hover the still formations need that too.
+    works.addEventListener(
+      'click',
+      (e) => {
+        if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+        const i = boxes.indexOf(e.target.closest('.ev-work-img'));
+        if (i < 0 || i === index || (layout === 'pair' && i === mate)) return;
+        const tap = STILL.includes(layout) && window.matchMedia('(hover: none)').matches;
+        if (!FOCUS.includes(layout) && !tap) return;
+        e.preventDefault();
+        e.stopPropagation();
+        select(i);
+      },
+      { capture: true }
+    );
+
+    // ---------- Images and size ----------
+    let pending = 0;
+    function refresh() {
+      if (!placed() || pending) return;
+      pending = setTimeout(() => {
+        pending = 0;
+        if (!placed() || !article.isConnected) return;
+        // Late images settle at once, as they do on the wall. Only a work that
+        // is already moving is steered to its corrected place.
+        if (boxes.some((box) => morph.moving(box))) change(place, STEP);
+        else place();
+      }, 90);
+    }
     items.forEach((item, i) => {
       const show = () => {
         if (layout === 'catalogue' && index !== i) select(i);
       };
       item.addEventListener('pointerenter', show);
-      item.addEventListener('focusin', show);
+      boxes[i].addEventListener('pointerenter', (e) => {
+        if (STILL.includes(layout) && e.pointerType !== 'touch') select(i);
+      });
+      item.addEventListener('focusin', (e) => {
+        show();
+        // A title that takes focus comes forward with its work. A click on a
+        // picture also focuses it, and is handled as a click.
+        if (placed() && e.target.closest('.ev-work-body')) select(i);
+      });
       const image = images[i];
       if (!image) return;
-      const size = () =>
+      const size = () => {
         item.style.setProperty(
           '--ratio',
           Math.max(0.45, Math.min(2.5, image.naturalWidth / image.naturalHeight))
         );
+        const known = ratios.get(image.src);
+        const actual = image.naturalWidth / image.naturalHeight;
+        ratios.set(image.src, actual);
+        if (layout === 'tone' || !known || Math.abs(known / actual - 1) > 0.01) refresh();
+      };
       if (image.naturalWidth) size();
       else image.addEventListener('load', size, { once: true });
+      image.addEventListener('error', () => boxes[i].classList.add('ag-broken'), { once: true });
     });
     const highlighted = ['chiara-canali', 'vera-molnar'].includes(article.dataset.nodeSlug);
     render(new URLSearchParams(location.search).get('layout') || (highlighted ? 'wall' : 'original'));
+    reach(tools.find((b) => b.dataset.layout === layout), 'instant');
+    announce();
+    let seen = innerHeight;
+    new ResizeObserver(() => {
+      if (!article.isConnected || !placed()) return;
+      // A phone's address bar changes the height while scrolling. Ignore that.
+      if (section.clientWidth === width && Math.abs(innerHeight - seen) < 130) return;
+      seen = innerHeight;
+      measure();
+      place();
+    }).observe(section);
   }
   window.ADAI_ARTIST_GALLERY = { mount };
 })();
