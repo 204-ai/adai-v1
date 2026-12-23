@@ -35,7 +35,7 @@
       id: 'rings', label: 'Rings',
       note: 'Each relationship is an orbit, from the rarest near the centre to the most common.',
       thumb: svg('<g stroke-width="0.8" opacity="0.65"><circle cx="24" cy="16" r="6.5"/><circle cx="24" cy="16" r="13"/></g>' + dots(1.6, [29.5, 12.5], [18, 18.5], [24, 3], [35.8, 21.4], [12.4, 21.8], [13, 9]) + dots(2.6, [24, 16])),
-      link: 0.5, layout: layouts.rings,
+      link: 0.5, edge: true, layout: layouts.rings,
     },
     {
       id: 'tree', label: 'Tree',
@@ -65,7 +65,7 @@
       id: 'constellation', label: 'Constellation',
       note: 'Neighbours that share a link pull together. Loners drift to the rim.',
       thumb: svg('<path d="M30 6L38 9L34 16L30 6M38 9L44 5M12 22L18 27L8 28Z" stroke-width="0.9"/>' + dots(1.6, [30, 6], [44, 5], [34, 16], [12, 22], [18, 27], [8, 28], [7, 6], [42, 27]) + dots(2.2, [38, 9]) + dots(2.6, [23, 17])),
-      link: 0.13, peer: 0.5, layout: layouts.constellation,
+      link: 0.13, peer: 0.5, edge: true, layout: layouts.constellation,
     },
   ];
   const byId = new Map(STYLES.map((s) => [s.id, s]));
@@ -95,6 +95,8 @@
 
   // Back and Forward move through the Field, not through past styles.
   window.addEventListener('popstate', writeUrl, { capture: true });
+  // Look at the panels in the next frame, not at the next half second.
+  window.addEventListener('adai:study-panel', () => (seen.panels = 0));
 
   // ---- drawing constants -----------------------------------------------------
 
@@ -102,13 +104,15 @@
   const MONO = "'SF Mono', monospace";
   const INK = '#E8E6E1', CONTESTED = '#d4a574';
   const HIDDEN = new Set(['CLASSIFIED_BY']);
-  const TOGGLE = '#adai-chrome-toggle';
+  const TOGGLE = '#adai-chrome-toggle', STUDY = '#adai-study[open]';
   const PANELS = [
     '#adai-breadcrumb', '#adai-bookmarks', '#adai-edge-filter', '#adai-embed-strip', '#logotype',
-    '#coordinates', '#vitals', '#rooms', '#archivist-bar', '#adai-study[open]',
+    '#coordinates', '#vitals', '#rooms', '#archivist-bar', STUDY,
   ];
 
   const reduced = window.matchMedia('(prefers-reduced-motion: reduce)');
+  const touch = window.matchMedia('(pointer: coarse)');
+  const isCompact = ({ width, height }) => width <= 560 || height <= 480;
   const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
   const mix = (a, b, t) => a + (b - a) * t;
   const ease = (t) => (t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2);
@@ -132,6 +136,53 @@
     return out;
   }
 
+  // ---- pictures ----------------------------------------------------------------
+
+  // A thumbnail is a few dozen pixels, its file often a few thousand. Cutting
+  // one down inside a frame stalls that frame, so a worker thread does it, a
+  // few at a time, and the dot stands in until the small picture is here.
+  const SMALL = 128, LARGE = 240, PICTURES = 400;
+  const pictures = new Map();
+  const waiting = [];
+  let shrinking = 0;
+
+  function pictureOf(img, size) {
+    if (!img) return null;
+    const url = img.currentSrc || img.src, key = url + '#' + size;
+    let entry = pictures.get(key);
+    if (!entry) {
+      if (pictures.size >= PICTURES) pictures.delete(pictures.keys().next().value);
+      pictures.set(key, (entry = { small: null }));
+      const ready = (small) => {
+        shrinking--;
+        entry.small = small;
+        next();
+      };
+      waiting.push(() => shrink(img, url, size, key).then(ready, () => ready(img)));
+      next();
+    }
+    return entry.small;
+  }
+
+  function next() {
+    while (shrinking < 3 && waiting.length) {
+      shrinking++;
+      waiting.shift()();
+    }
+  }
+
+  async function shrink(img, url, size, key) {
+    const w = img.naturalWidth, h = img.naturalHeight, scale = size / Math.min(w, h);
+    if (!(scale < 1) || !window.createImageBitmap) return img;
+    const reply = await fetch(url, { mode: 'cors', credentials: 'same-origin' });
+    if (!reply.ok) return img;
+    const small = await createImageBitmap(await reply.blob(), {
+      resizeWidth: Math.round(w * scale), resizeHeight: Math.round(h * scale), resizeQuality: 'medium',
+    });
+    small.src = key; // drawCircleImage keeps its sprites by address
+    return small;
+  }
+
   // ---- state -----------------------------------------------------------------
 
   // One entry per neighbour, keyed by node id: where it is, where it goes.
@@ -142,7 +193,11 @@
   let seen = { focus: null, items: null, style: 'field', room: '', at: 0 };
   let labels = { key: '', list: [] };
   let origin = { x: 0, y: 0 };
+  let title = { key: '', text: '', width: 0 };
   let titleBox = null;
+  let published = []; // what the transitions read, rebuilt only when something moved
+  // The graph at rest, painted once. `last` is the picture the previous frame asked for.
+  const still = { canvas: null, ctx: null, key: '', last: '' };
 
   const urlOf = (node) => /^https?:/i.test(node?.cdn_image_url || '') || /^https?:/i.test(node?.image_url || '');
 
@@ -151,10 +206,11 @@
     for (const selector of [...PANELS, TOGGLE]) {
       const el = document.querySelector(selector);
       if (!el) continue;
-      const r = el.getBoundingClientRect();
+      const r = (selector === STUDY && window.ADAI_STUDY_PANEL?.rect) || el.getBoundingClientRect();
       // Skip empty strips and single-line status text.
       if (r.width * r.height < 1000 || r.height < 11) continue;
-      if (selector === '#adai-embed-strip' && r.height < 60) continue;
+      // On a phone even its one line of text is in the way.
+      if (selector === '#adai-embed-strip' && r.height < 60 && window.innerWidth > 560) continue;
       if (window.getComputedStyle(el).visibility === 'hidden') continue;
       rects.push({ x0: r.left, y0: r.top, x1: r.right, y1: r.bottom, toggle: selector === TOGGLE });
     }
@@ -194,7 +250,7 @@
   }
 
   function arrange(env, style, room, title) {
-    const { bundle, graph, width } = env;
+    const { bundle, graph } = env;
     const items = bundle.inPlaceNeighbors.map((item) => {
       const node = graph.byId.get(item.id);
       return {
@@ -213,7 +269,7 @@
     const result = style.layout({
       items: order.map((i) => items[i]),
       links: peers.map(({ a, b }) => [rank.get(a), rank.get(b)]),
-      room, focus: focusSize(env), compact: width <= 560, title: title.width,
+      room, focus: env.size, compact: isCompact(env) || Math.min(room.l, room.r) < 230, title: title.width,
     });
     const targets = new Map();
     order.forEach((i, k) => targets.set(bundle.inPlaceNeighbors[i].id, result.nodes[k]));
@@ -244,10 +300,13 @@
         const at = native?.get(item.id);
         body = {
           x: at?.x ?? 0, y: at?.y ?? 0, r: at?.r ?? 2, path: at ? at.path : new Float32Array(POINTS * 2),
-          alpha: at ? 1 : 0, glow: 1, big: 0, names: 0,
+          alpha: at ? 1 : 0, glow: 1, big: 0, names: 0, pic: 0, small: null,
         };
       }
       body.item = item;
+      body.ink = legible(item.edgeColor || '#888888', 70);
+      body.weight = item.edge?.src > 1 ? Math.min(2.2, 1 + 0.7 * Math.log2(item.edge.src)) : 1;
+      body.contested = env.isContested(item.edge);
       const to = targets.get(item.id);
       body.from = { x: body.x, y: body.y, r: body.r, path: Float32Array.from(body.path), alpha: body.alpha };
       body.to = to || { x: body.x, y: body.y, r: body.r, path: body.from.path };
@@ -291,6 +350,7 @@
     if (current === 'field' && !live) {
       // Remember who is on screen, so the first switch starts from these dots.
       Object.assign(seen, { focus: bundle.focusedId, items, style: 'field', at: now });
+      if (still.canvas) still.canvas = still.ctx = null;
       return 1;
     }
 
@@ -301,26 +361,41 @@
       scene = past = move = null;
       seen.panels = 0;
       if (current === 'field') {
-        seen = { ...seen, focus: bundle.focusedId, items, style: 'field', at: now };
+        Object.assign(seen, { focus: bundle.focusedId, items, style: 'field', at: now });
         return 1;
       }
     }
 
+    env.size = focusSize(env);
     // Panels open, close and grow. Look twice a second and make room.
     let room = seen.space;
     if (current !== seen.style || !seen.panels || now - seen.panels > 500) {
-      const panels = panelsOf(), { axis } = byId.get(current);
-      room = layouts.roomFor(width, height, { x: width / 2, y: height / 2 }, panels.filter((p) => axis || !p.toggle), width <= 560 ? 16 : 32);
+      const panels = panelsOf(), { axis, edge } = byId.get(current);
       seen.boxes = panels;
-      seen.boxKey = panels.map((p) => [p.x0, p.y0, p.x1, p.y1].map(Math.round)).join();
-      for (const side of ['l', 'r', 't', 'b']) room[side] = Math.floor(room[side] / 8) * 8;
+      seen.boxKey = [width, height, ...panels.flatMap((p) => [p.x0, p.y0, p.x1, p.y1].map(Math.round))].join();
+      if (seen.roomFor !== current + seen.boxKey) {
+        seen.roomFor = current + seen.boxKey;
+        // The button at the edge is in the way of a line across the screen, and on
+        // a phone of the styles that fill it to the edge.
+        const blocked = axis || (isCompact(env) && edge) ? panels : panels.filter((p) => !p.toggle);
+        seen.aim = layouts.aimFor(width, height, current === 'field' ? [] : blocked, isCompact(env) ? 16 : 32);
+        room = seen.aim.room;
+        for (const side of ['l', 'r', 't', 'b']) room[side] = Math.floor(room[side] / 8) * 8;
+      }
       seen.panels = now;
       seen.space = room;
+      // The contested relations arrive on their own request, after the graph.
+      for (const body of bodies.values()) {
+        const contested = env.isContested(body.item.edge);
+        if (contested !== body.contested) still.key = '';
+        body.contested = contested;
+      }
     }
+    steer(env, arrived);
     const roomKey = [room.l, room.r, room.t, room.b].join();
     const switched = current !== seen.style;
     if (arrived || switched || items !== seen.items || roomKey !== seen.room) {
-      const still = reduced.matches || document.getElementById('adai-graph-motion');
+      const instant = reduced.matches || document.getElementById('adai-graph-motion');
       const style = byId.get(current);
       if (switched && !arrived) past = scene;
       let targets;
@@ -336,19 +411,27 @@
       // neighbours are already on screen. Otherwise they open from the centre.
       const enter = (switched && !arrived) || bundle.fieldFocusBlend ? 'field' : 'centre';
       const big = arrived || switched;
-      depart(env, targets, { enter, length: still ? 0 : big ? MOVE_MS : SETTLE_MS, stagger: big ? STAGGER_MS : 0 });
+      depart(env, targets, { enter, length: instant ? 0 : big ? MOVE_MS : SETTLE_MS, stagger: big ? STAGGER_MS : 0 });
       labels.key = '';
     }
-    seen = { ...seen, focus: bundle.focusedId, items, style: current, room: roomKey, at: now };
+    const step = clamp(now - seen.at, 1, 100);
+    Object.assign(seen, { focus: bundle.focusedId, items, style: current, room: roomKey, at: now });
 
     if (current === 'field') {
       // The Field can still be easing onto other dots. Follow it home.
-      for (const [id, to] of fieldTargets(env)) {
-        const body = bodies.get(id);
-        if (body) body.to = to;
+      const strayed = env.field.some(({ item, point }) => {
+        const to = bodies.get(item.id)?.to;
+        return to && Math.abs(point.x - focusPoint.x - to.x) + Math.abs(point.y - focusPoint.y - to.y) > 0.5;
+      });
+      if (strayed) {
+        for (const [id, to] of fieldTargets(env)) {
+          const body = bodies.get(id);
+          if (body) body.to = to;
+        }
       }
     }
-    advance(now);
+    const moving = move !== null;
+    if (moving) advance(now);
     if (current === 'field' && !move) {
       scene = null;
       return 1;
@@ -358,17 +441,48 @@
     // scales them with the Field behind.
     const rest = Number(document.body.dataset.fieldZoomScale) || 0;
     const zoom = rest ? clamp((window.ADAI_FIELD_STUDY?.zoomScale || rest) / rest, 0.02, 4) : 1;
+    const shifted = origin.x !== focusPoint.x || origin.y !== focusPoint.y || origin.zoom !== zoom;
     origin = { x: focusPoint.x, y: focusPoint.y, zoom };
 
     const t = move ? clamp((now - move.start) / (move.length + move.stagger), 0, 1) : 1;
     const handover = current === 'field' ? clamp((t - 0.78) / 0.22, 0, 1) : 0;
-    paint(env, t, focusAlpha * (1 - handover));
+    const changed = paint(env, t, focusAlpha * (1 - handover), step);
 
-    bundle.inPlaceVisibleNeighbors = [...bodies.values()]
-      .filter((body) => body.show)
-      .map((body) => ({ item: body.item, point: pointOf(body) }))
-      .filter(({ point }) => point.x > -48 && point.x < width + 48 && point.y > -48 && point.y < height + 48);
+    if (moving || shifted || changed || arrived || switched || !published.length) {
+      published = [];
+      for (const body of bodies.values()) {
+        if (!body.show) continue;
+        const point = pointOf(body);
+        if (point.x > -48 && point.x < width + 48 && point.y > -48 && point.y < height + 48) published.push({ item: body.item, point });
+      }
+    }
+    bundle.inPlaceVisibleNeighbors = published;
     return handover;
+  }
+
+  // ---- the camera --------------------------------------------------------------
+
+  // An open panel can cover the middle of a small screen. The centre stays on
+  // its own Field dot, so the Field moves with it to the middle of what is free.
+  const camera = { x: null, y: null, was: null };
+  function steer({ width, height, focusPoint, bundle }, arrived) {
+    const field = window.ADAI_FIELD_STUDY, middle = { x: width / 2, y: height / 2 }, { was } = camera;
+    camera.was = { x: focusPoint.x, y: focusPoint.y };
+    if (arrived || camera.x === null) Object.assign(camera, middle);
+    const near = (p, q) => Math.abs(p.x - q.x) + Math.abs(p.y - q.y) < 12;
+    // Coming back from a profile puts the centre in the middle again.
+    if (near(camera, seen.aim) && !(near(focusPoint, middle) && !near(seen.aim, middle))) return;
+    // Wait for the flight in, a pinch or a profile transition to end.
+    if (!was || was.x !== focusPoint.x || was.y !== focusPoint.y) return;
+    if (document.getElementById('adai-graph-motion') || document.body.classList.contains('ev-locked')) return;
+    const rest = Number(document.body.dataset.fieldZoomScale), view = field?.getTransform?.();
+    const dot = window.ADAI_GRAPH_FIELD?.brandPointForNode?.(bundle.focusedId);
+    if (!view || !dot || !rest || Math.abs(field.zoomScale / rest - 1) > 0.01) return;
+    const scale = view.scale * view.screenScale;
+    [camera.x, camera.y] = [seen.aim.x, seen.aim.y];
+    field.zoomToBrandPoint(dot.x + (middle.x - seen.aim.x) / scale, dot.y + (middle.y - seen.aim.y) / scale, dot.radius, {
+      graphNodeId: bundle.focusedId, syncGraph: false,
+    });
   }
 
   const pointOf = (body) => ({
@@ -380,16 +494,30 @@
   });
 
   function titleOf({ ctx, graph, bundle, width }) {
-    ctx.font = '13px ' + MONO;
     const name = graph.byId.get(bundle.focusedId)?.name || bundle.focusedId;
-    const text = fit(ctx, name, width <= 560 ? 130 : 220);
-    return { text, width: ctx.measureText(text).width };
+    const max = width <= 560 ? 130 : 220, key = name + max;
+    if (title.key !== key) {
+      const text = fit(ctx, name, max, 13);
+      title = { key, text, width: widthOf(ctx, text, 13) };
+    }
+    return title;
   }
 
-  function fit(ctx, text, max) {
-    if (ctx.measureText(text).width <= max) return text;
-    // Monospace: the length in characters is all there is to work out.
-    const keep = Math.floor(max / (ctx.measureText('0000000000').width / 10)) - 1;
+  // Monospace: one character measured is every Latin text measured.
+  const pitches = new Map();
+  function widthOf(ctx, text, px) {
+    if (!pitches.has(px)) {
+      ctx.font = px + 'px ' + MONO;
+      pitches.set(px, ctx.measureText('0000000000').width / 10);
+    }
+    if (/^[\x20-\x7e\xa0-\xff…–]*$/.test(text)) return text.length * pitches.get(px);
+    ctx.font = px + 'px ' + MONO;
+    return ctx.measureText(text).width;
+  }
+
+  function fit(ctx, text, max, px) {
+    if (widthOf(ctx, text, px) <= max) return text;
+    const keep = Math.floor(max / pitches.get(px)) - 1;
     return keep < 2 ? '' : text.slice(0, keep).trimEnd() + '…';
   }
 
@@ -412,8 +540,14 @@
     } else ctx.lineTo(b.x, b.y);
   }
 
-  function paint(env, t, alpha) {
-    const { ctx, bundle, graph, filterMatch } = env;
+  /**
+   * Ease the lights, then draw. While the graph moves, everything is drawn.
+   * Once it rests, the picture is kept and only the centre's pulse and the
+   * neighbour under the pointer are drawn over it.
+   * Returns whether a neighbour turned from dot to picture.
+   */
+  function paint(env, t, alpha, step) {
+    const { ctx, bundle, graph, filterMatch, width, height } = env;
     const hovered = bodies.get(bundle.getHoveredId?.()) || null;
     const friends = new Set();
     if (hovered) {
@@ -422,57 +556,124 @@
         if (p.b === hovered.item.id) friends.add(p.a);
       }
     }
-    const speed = reduced.matches ? 1 : 0.2;
+    // The same pace on a 60 Hz and a 120 Hz screen.
+    const pace = reduced.matches ? 1 : 1 - 0.8 ** (step / 16.7);
+    let restless = move !== null, changed = false;
+    const approach = (body, key, target, close = 0.01) => {
+      const now = body[key];
+      if (now === target) return;
+      body[key] = Math.abs(target - now) < close ? target : mix(now, target, pace);
+      restless = true;
+    };
     for (const body of bodies.values()) {
       const mine = body === hovered, near = friends.has(body.item.id);
-      const target = !filterMatch(body.item) ? 0.14 : !hovered || mine ? 1 : near ? 0.92 : 0.26;
-      body.glow = mix(body.glow, target, speed);
-      body.big = mix(body.big, mine ? 1 : 0, speed);
-      const img = env.getImageFor(graph.byId.get(body.item.id));
-      body.image = !!img;
-      body.img = img;
+      approach(body, 'glow', !filterMatch(body.item) ? 0.14 : !hovered || mine ? 1 : near ? 0.92 : 0.26);
+      approach(body, 'big', mine ? 1 : 0);
+      if (!body.small) {
+        const img = env.getImageFor(graph.byId.get(body.item.id));
+        if (body.image !== !!img) changed = true;
+        body.image = !!img;
+        body.small = pictureOf(img, SMALL);
+      }
+      if (body.small) approach(body, 'pic', 1);
     }
+    const late = clamp((t - 0.62) / 0.38, 0, 1);
+    if (arrangeNames(env, hovered, step)) restless = true;
 
-    const style = scene.style, before = past?.style || style;
-    const link = mix(before.link, style.link, t);
+    const frame = { ...env, t, alpha, late, hovered };
+    let kept = false;
+    if (!restless && alpha > 0.999) {
+      const key = [labels.key, hovered?.item.id, origin.x, origin.y, origin.zoom, width, height, ctx.canvas.width].join('|');
+      // A pinch or a pan asks for a new picture every frame: not worth keeping.
+      if (still.key !== key && still.last === key) keepStill(frame, key);
+      still.last = key;
+      kept = still.key === key;
+    } else still.last = still.key = '';
+
+    if (kept) {
+      ctx.globalAlpha = 1;
+      ctx.drawImage(still.canvas, 0, 0, still.width, still.height);
+    }
     ctx.save();
     ctx.translate(origin.x, origin.y);
     ctx.scale(origin.zoom, origin.zoom);
-    ctx.lineCap = 'round';
-    ctx.lineJoin = 'round';
+    ctx.lineCap = ctx.lineJoin = 'round';
+    if (!kept) paintStill(frame);
+    paintLive(frame);
+    ctx.restore();
+    ctx.globalAlpha = 1;
+    return changed;
+  }
+
+  function keepStill(frame, key) {
+    const from = frame.ctx, { a: scale } = from.getTransform();
+    if (!still.canvas) {
+      still.canvas = document.createElement('canvas');
+      still.ctx = still.canvas.getContext('2d');
+    }
+    const { canvas, ctx } = still;
+    if (canvas.width !== from.canvas.width || canvas.height !== from.canvas.height) {
+      canvas.width = from.canvas.width;
+      canvas.height = from.canvas.height;
+    }
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.globalAlpha = 1;
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    ctx.setTransform(scale * origin.zoom, 0, 0, scale * origin.zoom, scale * origin.x, scale * origin.y);
+    ctx.lineCap = ctx.lineJoin = 'round';
+    paintStill({ ...frame, ctx });
+    Object.assign(still, { key, width: canvas.width / scale, height: canvas.height / scale });
+  }
+
+  function paintStill(frame) {
+    const { ctx, t, alpha, late, hovered } = frame;
+    const style = scene.style, before = past?.style || style;
+    const link = mix(before.link, style.link, t);
 
     for (const guide of scene.guides) if (guide.line) strokeGuide(ctx, guide, alpha * t);
 
     // Lines from the centre.
     for (const body of bodies.values()) {
-      const contested = env.isContested(body.item.edge);
-      const weight = body.item.edge?.src > 1 ? Math.min(2.2, 1 + 0.7 * Math.log2(body.item.edge.src)) : 1;
-      ctx.globalAlpha = clamp((link + body.big * 0.5) * body.glow * body.alpha * alpha, 0, 1);
-      if (ctx.globalAlpha < 0.01) continue;
-      ctx.strokeStyle = contested ? CONTESTED : legible(body.item.edgeColor || '#888888', 70);
-      ctx.lineWidth = (1 + body.big * 0.7) * weight;
-      ctx.setLineDash(contested ? [3, 4] : []);
+      const strength = clamp((link + body.big * 0.5) * body.glow * body.alpha * alpha, 0, 1);
+      if (strength < 0.01) continue;
+      ctx.globalAlpha = strength;
+      ctx.strokeStyle = body.contested ? CONTESTED : body.ink;
+      ctx.lineWidth = (1 + body.big * 0.7) * body.weight;
+      if (body.contested) ctx.setLineDash([3, 4]);
       trace(ctx, body.path);
       ctx.stroke();
+      if (body.contested) ctx.setLineDash([]);
     }
-    ctx.setLineDash([]);
 
     // Relations between neighbours: always in two styles, elsewhere on hover.
     // Many of them would close up into a grey wall, so they thin out.
     const steady = mix(before.peer || 0, style.peer || 0, t) * Math.min(1, Math.sqrt(40 / Math.max(1, scene.peers.length)));
-    for (const p of scene.peers) {
-      const a = bodies.get(p.a), b = bodies.get(p.b);
-      if (!a || !b) continue;
-      const lit = a === hovered || b === hovered;
-      const show = lit ? 0.9 : steady * Math.min(a.glow, b.glow) * (hovered ? 0.4 : 1);
-      ctx.globalAlpha = show * Math.min(a.alpha, b.alpha) * alpha;
-      if (ctx.globalAlpha < 0.01) continue;
-      ctx.strokeStyle = lit ? legible(window.ADAI_EDGE_COLORS?.colorFor(p.type).hex || INK, 110) : '#cdd6de';
-      ctx.lineWidth = lit ? 1.3 : 0.8;
-      tracePeer(ctx, a, b, scene.lift, style.peer ? 0 : 0.35);
-      ctx.stroke();
+    if (steady || hovered) {
+      for (const p of scene.peers) {
+        const a = bodies.get(p.a), b = bodies.get(p.b);
+        if (!a || !b) continue;
+        const lit = a === hovered || b === hovered;
+        const show = (lit ? 0.9 : steady * Math.min(a.glow, b.glow) * (hovered ? 0.4 : 1)) * Math.min(a.alpha, b.alpha) * alpha;
+        if (show < 0.01) continue;
+        ctx.globalAlpha = show;
+        ctx.strokeStyle = lit ? legible(window.ADAI_EDGE_COLORS?.colorFor(p.type).hex || INK, 110) : '#cdd6de';
+        ctx.lineWidth = lit ? 1.3 : 0.8;
+        tracePeer(ctx, a, b, scene.lift, style.peer ? 0 : 0.35);
+        ctx.stroke();
+      }
     }
 
+    // Headings are written once the neighbours arrive.
+    for (const guide of scene.guides) if (guide.text) writeGuide(ctx, guide, alpha * late * (hovered ? 0.55 : 1));
+
+    // One that is still shrinking back stays above its neighbours.
+    for (const body of bodies.values()) if (!body.big) drawBody(frame, body, alpha);
+    for (const body of bodies.values()) if (body.big && body !== hovered) drawBody(frame, body, alpha);
+    writeNames(frame, alpha * late);
+  }
+
+  function paintLive(frame) {
+    const { ctx, bundle, alpha, late, hovered, now } = frame;
     // A short run of dashes shows which way the relation points.
     if (hovered && hovered.big > 0.05) {
       const linked = Math.hypot(hovered.path[0], hovered.path[1]) < 24;
@@ -481,7 +682,7 @@
         ctx.beginPath();
         ctx.moveTo(0, 0);
         ctx.lineTo(hovered.x, hovered.y);
-        ctx.strokeStyle = legible(hovered.item.edgeColor || '#888888', 70);
+        ctx.strokeStyle = hovered.ink;
         ctx.globalAlpha = 0.6 * hovered.big * alpha;
         ctx.lineWidth = 1;
         ctx.stroke();
@@ -491,32 +692,25 @@
       ctx.globalAlpha = 0.85 * hovered.big * alpha;
       ctx.lineWidth = 1.6;
       ctx.setLineDash([2, 12]);
-      ctx.lineDashOffset = reduced.matches ? 0 : (env.now * (outward ? -0.045 : 0.045)) % 14;
+      ctx.lineDashOffset = reduced.matches ? 0 : (now * (outward ? -0.045 : 0.045)) % 14;
       ctx.stroke();
       ctx.setLineDash([]);
       ctx.lineDashOffset = 0;
     }
-
-    // Headings are written once the neighbours arrive.
-    const late = clamp((t - 0.62) / 0.38, 0, 1);
-    for (const guide of scene.guides) if (guide.text) writeGuide(ctx, guide, alpha * late * (hovered ? 0.55 : 1));
-
-    const list = [...bodies.values()].sort((a, b) => a.big - b.big);
-    for (const body of list) drawBody(env, body, alpha);
-    drawCentre(env, alpha);
-    writeNames(env, hovered, alpha * late);
-    ctx.restore();
-    ctx.globalAlpha = 1;
+    if (hovered) drawBody(frame, hovered, alpha);
+    drawCentre(frame, alpha);
+    if (hovered) writeHovered(frame, alpha * late);
   }
 
   // The canvas is blended over the live Field. Lifting ink out keeps the Field
   // showing through, where a dark box would leave a visible patch.
   function erase(ctx, x, y, w, h, alpha) {
-    ctx.save();
+    const before = ctx.globalAlpha;
     ctx.globalCompositeOperation = 'destination-out';
     ctx.globalAlpha = alpha;
     ctx.fillRect(x, y, w, h);
-    ctx.restore();
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.globalAlpha = before;
   }
 
   function strokeGuide(ctx, guide, alpha) {
@@ -532,14 +726,16 @@
     ctx.font = '10px ' + MONO;
     ctx.textBaseline = 'middle';
     ctx.textAlign = guide.align;
+    const text = guide.max ? fit(ctx, guide.text, guide.max, 10) : guide.text;
+    ctx.font = '10px ' + MONO;
     if (!guide.bare) {
       // Set into the line: a gap in the orbit, not a box on top of it.
-      const w = ctx.measureText(guide.text).width + 12;
+      const w = widthOf(ctx, guide.text, 10) + 12;
       erase(ctx, guide.x - w / 2, guide.y - 8, w, 16, alpha);
     }
     ctx.globalAlpha = (guide.color ? 1 : 0.62) * alpha;
     ctx.fillStyle = guide.color ? legible(guide.color, 125) : INK;
-    ctx.fillText(guide.text, guide.x, guide.y);
+    ctx.fillText(text, guide.x, guide.y);
   }
 
   function drawBody(env, body, alpha) {
@@ -547,7 +743,7 @@
     const a = body.glow * body.alpha * alpha;
     if (a < 0.01) return;
     const r = mix(body.r, Math.max(body.r * 1.35, body.image ? 30 : 9), body.big);
-    const color = legible(body.item.edgeColor || INK, 70);
+    const color = body.ink, pic = body.small ? body.pic : 0;
     ctx.globalAlpha = a;
     ctx.globalCompositeOperation = 'destination-out';
     ctx.beginPath();
@@ -559,20 +755,39 @@
     ctx.beginPath();
     ctx.arc(body.x, body.y, r - ctx.lineWidth / 2, 0, Math.PI * 2);
     ctx.stroke();
-    if (body.image) {
-      env.drawCircleImage(ctx, body.img, body.x, body.y, r - (r < 9 ? 1.2 : 3));
-      return;
+    if (pic) {
+      // One sprite at the size it comes to rest at, scaled on the way there.
+      const inset = (v) => v - (v < 9 ? 1.2 : 3);
+      const rest = Math.max(2, Math.round(inset(body.big ? Math.max(body.to.r * 1.35, 30) : body.to.r)));
+      const scale = inset(r) / rest;
+      ctx.globalAlpha = pic * a;
+      if (Math.abs(scale - 1) < 0.04) env.drawCircleImage(ctx, body.small, body.x, body.y, rest);
+      else {
+        ctx.save();
+        ctx.translate(body.x, body.y);
+        ctx.scale(scale, scale);
+        env.drawCircleImage(ctx, body.small, 0, 0, rest);
+        ctx.restore();
+      }
+      if (pic === 1) return;
     }
     ctx.fillStyle = color;
-    ctx.globalAlpha = 0.34 * a;
+    ctx.globalAlpha = 0.34 * a * (1 - pic);
     ctx.beginPath();
     ctx.arc(body.x, body.y, Math.min(5, r * 0.62), 0, Math.PI * 2);
     ctx.fill();
     ctx.fillStyle = '#FFFFFF';
-    ctx.globalAlpha = a;
+    ctx.globalAlpha = a * (1 - pic);
     ctx.beginPath();
     ctx.arc(body.x, body.y, clamp(r * 0.2, 1.1, 1.8), 0, Math.PI * 2);
     ctx.fill();
+  }
+
+  function placeTitle(env) {
+    const half = titleOf(env).width / 2 + 7;
+    const y = move || scene.crown === null || scene.crown === undefined ? env.size + 17 : scene.crown;
+    titleBox = { x0: -half, x1: half, y0: y - 10, y1: y + 10 };
+    return y;
   }
 
   function drawCentre(env, alpha) {
@@ -580,18 +795,17 @@
     const r = clamp(focusPoint.radius, 4, 18);
     const pulse = reduced.matches ? 0.5 : 0.5 + 0.5 * Math.sin(env.now / 520);
     env.drawCentralFocusGlow(ctx, { x: 0, y: 0 }, r, env.colorForNode(bundle.simById.get(bundle.focusedId)), pulse, alpha);
-    const size = focusSize(env);
-    const img = env.getImageFor(graph.byId.get(bundle.focusedId));
+    const { size } = env;
+    const img = pictureOf(env.getImageFor(graph.byId.get(bundle.focusedId)), LARGE);
     if (img) {
       ctx.globalAlpha = alpha;
       env.drawCircleImage(ctx, img, 0, 0, size);
     }
-    const title = titleOf(env);
-    const y = move || scene.crown === null || scene.crown === undefined ? size + 17 : scene.crown;
-    titleBox = { x0: -title.width / 2 - 7, x1: title.width / 2 + 7, y0: y - 10, y1: y + 10 };
+    const title = titleOf(env), y = placeTitle(env);
     erase(ctx, titleBox.x0, titleBox.y0, titleBox.x1 - titleBox.x0, 20, alpha);
     ctx.globalAlpha = alpha;
     ctx.fillStyle = '#FFFFFF';
+    ctx.font = '13px ' + MONO;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillText(title.text, 0, y + 0.5);
@@ -611,16 +825,19 @@
   // claim free space in order of how connected they are.
   function placeNames(env) {
     const { ctx, graph, width, height, filterMatch } = env;
-    const taken = [titleBox, { x0: -focusSize(env), x1: focusSize(env), y0: -focusSize(env), y1: focusSize(env) }];
-    ctx.font = '10px ' + MONO;
+    placeTitle(env);
+    const taken = [titleBox, { x0: -env.size, x1: env.size, y0: -env.size, y1: env.size }];
     for (const g of scene.guides) {
-      if (g.text) taken.push(nameBox(g.x, g.y, ctx.measureText(g.text).width, g.align));
+      if (g.text) taken.push(nameBox(g.x, g.y, widthOf(ctx, g.text, 10), g.align));
       else taken.push({ x0: g.line[0], x1: g.line[g.line.length - 2], y0: g.line[1] - 3, y1: g.line[1] + 3 });
     }
     for (const body of bodies.values()) taken.push({ x0: body.x - body.r, x1: body.x + body.r, y0: body.y - body.r, y1: body.y + body.r, own: body });
     // Dots keep clear of the panels. A name beside one can still reach under.
-    for (const p of seen.boxes || []) taken.push({ x0: p.x0 - origin.x, x1: p.x1 - origin.x, y0: p.y0 - origin.y, y1: p.y1 - origin.y });
-    const edge = { x0: 8 - origin.x, x1: width - 8 - origin.x, y0: 8 - origin.y, y1: height - 8 - origin.y };
+    // The centre may still be on its way to where it will rest.
+    const at = camera.x === null ? origin : camera;
+    const boxes = (seen.boxes || []).map((p) => ({ x0: p.x0 - at.x, x1: p.x1 - at.x, y0: p.y0 - at.y, y1: p.y1 - at.y }));
+    taken.push(...boxes);
+    const edge = { x0: 8 - at.x, x1: width - 8 - at.x, y0: 8 - at.y, y1: height - 8 - at.y };
     const list = [];
     const order = [...bodies.values()].sort(
       (a, b) => graph.neighborsOf(b.item.id).size - graph.neighborsOf(a.item.id).size
@@ -628,11 +845,20 @@
     for (const body of order) {
       const label = body.label;
       if (!label || !filterMatch(body.item)) continue;
-      const px = label.size || (width <= 560 ? 10 : NAME);
-      ctx.font = px + 'px ' + MONO;
-      const text = fit(ctx, body.item.name || body.item.id, Math.min(label.max ?? 170, 220));
+      const px = label.size || (isCompact(env) ? 10 : NAME);
+      let max = Math.min(label.max ?? 170, 220);
+      if (label.keep && !label.angle) {
+        // A name in a list keeps its row. It ends where a button begins.
+        const x = body.x + label.dx, sign = label.align === 'left' ? 1 : -1;
+        for (const p of boxes) {
+          if (p.y0 >= body.y + 7 || p.y1 <= body.y - 7) continue;
+          const ahead = sign > 0 ? p.x0 - x : x - p.x1;
+          if (ahead > 0) max = Math.min(max, ahead - 6);
+        }
+      }
+      const text = fit(ctx, body.item.name || body.item.id, max, px);
       if (!text) continue;
-      const w = ctx.measureText(text).width;
+      const w = widthOf(ctx, text, px);
       if (label.keep) {
         list.push({ body, text, px, w, keep: true, align: label.align, angle: label.angle || 0, dx: label.dx, dy: label.dy });
         continue;
@@ -656,22 +882,36 @@
     return list;
   }
 
-  function writeNames(env, hovered, alpha) {
-    const { ctx, bundle, width, height } = env;
-    if (scene.style.id === 'field') return;
-    // Work out the spots once per arrangement, against its final positions.
-    const key = move ? '' : [seen.style, seen.room, seen.boxKey, bundle.inPlaceNeighbors.length, [...(bundle.activeFilters || [])].join(), bundle.focusedId].join('|');
-    if (!move && labels.key !== key) labels = { key, list: placeNames(env) };
-    if (move) labels = { key: '', list: [] };
+  /** Work out the spots once per arrangement. Returns whether names are still fading in. */
+  function arrangeNames(env, hovered, step) {
+    const { bundle } = env;
+    if (move || scene.style.id === 'field') {
+      labels = { key: '', list: [] };
+      for (const body of bodies.values()) body.names = 0;
+      return false;
+    }
+    const key = [seen.style, seen.room, seen.boxKey, bundle.inPlaceNeighbors.length, [...(bundle.activeFilters || [])].join(), bundle.focusedId].join('|');
+    if (labels.key !== key) labels = { key, list: placeNames(env) };
+    let fading = false;
+    for (const { body } of labels.list) {
+      if (body === hovered || body.names === 1) continue;
+      body.names = Math.min(1, body.names + (reduced.matches ? 1 : step / 240));
+      fading = true;
+    }
+    return fading;
+  }
+
+  function writeNames({ ctx, hovered }, alpha) {
     ctx.textBaseline = 'middle';
+    ctx.fillStyle = INK;
+    let font = 0;
     for (const name of labels.list) {
       const { body } = name;
       if (body === hovered) continue;
-      body.names = Math.min(1, body.names + (reduced.matches ? 1 : 0.07));
-      ctx.globalAlpha = 0.86 * body.glow * body.names * alpha;
-      if (ctx.globalAlpha < 0.02) continue;
-      ctx.font = name.px + 'px ' + MONO;
-      ctx.fillStyle = INK;
+      const show = 0.86 * body.glow * body.names * alpha;
+      if (show < 0.02) continue;
+      ctx.globalAlpha = show;
+      if (font !== name.px) ctx.font = (font = name.px) + 'px ' + MONO;
       ctx.textAlign = name.align;
       if (name.angle) {
         ctx.save();
@@ -681,17 +921,17 @@
         ctx.restore();
       } else {
         const x = body.x + name.dx, y = body.y + name.dy;
-        if (!name.keep) erase(ctx, nameBox(x, y, name.w, name.align).x0, y - 7, name.w + 6, 14, 0.8 * ctx.globalAlpha);
+        if (!name.keep) erase(ctx, nameBox(x, y, name.w, name.align).x0, y - 7, name.w + 6, 14, 0.8 * show);
         ctx.fillText(name.text, x, y);
       }
     }
-    if (move) for (const body of bodies.values()) body.names = 0;
+  }
 
-    // The neighbour under the pointer is always named in full.
-    if (!hovered || hovered.big < 0.05) return;
-    ctx.font = '12px ' + MONO;
-    const text = fit(ctx, hovered.item.name || hovered.item.id, Math.min(460, width - 40));
-    const w = ctx.measureText(text).width;
+  // The neighbour under the pointer is always named in full.
+  function writeHovered({ ctx, width, height, hovered }, alpha) {
+    if (hovered.big < 0.05) return;
+    const text = fit(ctx, hovered.item.name || hovered.item.id, Math.min(460, width - 40), 12);
+    const w = widthOf(ctx, text, 12);
     const r = Math.max(hovered.r * 1.35, hovered.image ? 30 : 9);
     const side = hovered.label && !hovered.label.angle ? hovered.label.align : 'center';
     let x = side === 'left' ? hovered.x + r + 9 : side === 'right' ? hovered.x - r - 9 - w : hovered.x - w / 2;
@@ -700,8 +940,10 @@
     y = clamp(y, 20 - origin.y, height - 20 - origin.y);
     erase(ctx, x - 6, y - 11, w + 12, 22, hovered.big * alpha);
     ctx.globalAlpha = hovered.big * alpha;
+    ctx.font = '12px ' + MONO;
     ctx.fillStyle = '#FFFFFF';
     ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
     ctx.fillText(text, x, y);
   }
 
@@ -714,18 +956,18 @@
     for (const body of bodies.values()) {
       if (!body.show) continue;
       const d = Math.hypot(body.x - x, body.y - y);
-      if (d <= Math.max(body.r + 2, 16) && d < bestD) [best, bestD] = [body, d];
+      if (d <= Math.max(body.r + 2, touch.matches ? 24 : 16) && d < bestD) [best, bestD] = [body, d];
     }
     // Inside a drawn dot there is no doubt. Next to one, a name is closer.
     if (!best || bestD > best.r + 2) {
+      let off = touch.matches ? 14 : 7;
       for (const { body, w, align, angle, dx, dy } of labels.list) {
         const lx = x - body.x - dx, ly = y - body.y - dy;
         const u = lx * Math.cos(angle) + ly * Math.sin(angle), v = -lx * Math.sin(angle) + ly * Math.cos(angle);
         const start = align === 'left' ? 0 : align === 'right' ? -w : -w / 2;
-        if (u >= start - 4 && u <= start + w + 4 && Math.abs(v) <= 7) {
-          best = body;
-          break;
-        }
+        if (u < start - 4 || u > start + w + 4 || Math.abs(v) > off) continue;
+        off = Math.abs(v);
+        best = body;
       }
     }
     return best ? { id: best.item.id, role: 'neighbor', item: best.item } : null;
