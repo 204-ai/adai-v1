@@ -8,7 +8,7 @@ import { nodePath, type EntityNode, type EntityRender } from "./view.js";
 
 export const ENTITY_ASSET_VERSION = "20261222j";
 // The gallery files, in step with public/field/index.html.
-export const GALLERY_ASSET_VERSION = "20261223a";
+export const GALLERY_ASSET_VERSION = "20261223b";
 
 export function entityPage(node: EntityNode, r: EntityRender): string {
   const canonical = siteBase() + nodePath(node);

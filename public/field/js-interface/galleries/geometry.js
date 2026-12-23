@@ -27,44 +27,54 @@
     return low;
   }
 
-  // Split a sequence into k runs with sums as even as possible (order kept).
-  function partition(values, k) {
+  // Split a sequence into runs with sums as even as possible (order kept).
+  // Each call of the returned function gives the split into one more run,
+  // built on the one before it.
+  function partitions(values) {
     const n = values.length;
-    const sums = [0];
-    for (const v of values) sums.push(sums[sums.length - 1] + v);
-    let cost = sums.map((s) => s);
+    const sums = new Float64Array(n + 1);
+    for (let i = 0; i < n; i++) sums[i + 1] = sums[i] + values[i];
+    let cost = sums;
     const cuts = [];
-    for (let row = 1; row < k; row++) {
-      const next = new Array(n + 1).fill(Infinity);
-      const from = new Array(n + 1).fill(0);
-      for (let end = row + 1; end <= n; end++)
-        for (let start = row; start < end; start++) {
-          const c = Math.max(cost[start], sums[end] - sums[start]);
-          if (c < next[end]) {
-            next[end] = c;
-            from[end] = start;
+    let row = 0;
+    return () => {
+      if (row) {
+        const next = new Float64Array(n + 1).fill(Infinity);
+        const from = new Int32Array(n + 1);
+        for (let end = row + 1; end <= n; end++)
+          for (let start = row; start < end; start++) {
+            // The last run only gets shorter from here, the others only worse.
+            const before = cost[start],
+              last = sums[end] - sums[start];
+            const c = before > last ? before : last;
+            if (c < next[end]) {
+              next[end] = c;
+              from[end] = start;
+            }
+            if (before >= last) break;
           }
-        }
-      cuts.push(from);
-      cost = next;
-    }
-    const runs = [];
-    let end = n;
-    for (let row = cuts.length - 1; row >= 0; row--) {
-      const start = cuts[row][end];
-      runs.unshift([start, end]);
-      end = start;
-    }
-    runs.unshift([0, end]);
-    return runs;
+        cuts.push(from);
+        cost = next;
+      }
+      row++;
+      const runs = [];
+      let end = n;
+      for (let r = cuts.length - 1; r >= 0; r--) {
+        runs.unshift([cuts[r][end], end]);
+        end = cuts[r][end];
+      }
+      runs.unshift([0, end]);
+      return runs;
+    };
   }
 
   // Flush rows that fill W × H as fully as they can without exceeding it.
   function flush(ratios, W, H, gap) {
     const n = ratios.length;
     let best = null;
+    const split = partitions(ratios);
     for (let k = 1; k <= n; k++) {
-      const runs = partition(ratios, k);
+      const runs = split();
       const heights = runs.map(([a, b]) => {
         const sum = ratios.slice(a, b).reduce((s, r) => s + r, 0);
         return (W - gap * (b - a - 1)) / sum;
@@ -185,12 +195,13 @@
     }
     const g = Math.max(6, gap * 0.6);
     const rest = others.map((i) => ratios[i]);
-    if (narrow) {
+    // On an upright screen the works go below, where they get the full width.
+    if (narrow || W < H * 1.2) {
       const f = contain(ratios[index], W, H * 0.62);
       frames[index] = { x: 0, y: 0, ...f };
       const top = f.h + LINE + 8;
-      // Keep the thumbnails large enough to tap; the page can scroll.
-      const packed = flush(rest, W, Math.max(H - top, Math.ceil(others.length / 4) * 84), g);
+      // Keep the works below large enough to tap; the page can scroll.
+      const packed = flush(rest, W, narrow ? Math.max(H - top, Math.ceil(others.length / 4) * 84) : (H - top) * 1.35, g);
       others.forEach((i, k) => {
         frames[i] = { ...packed.frames[k], y: packed.frames[k].y + top };
       });
@@ -270,9 +281,11 @@
     const front = first(index);
     const side = Math.sqrt(front.w * front.h);
     const frames = [];
-    // Every front work stands on the same line, whatever its height.
-    const foot = rise * back + Math.max(...ratios.map((_, i) => first(i).h));
-    const top = foot - front.h;
+    // Every front work hangs around the same line, whatever its height, and
+    // the page below stays where it is.
+    const tallest = Math.max(...ratios.map((_, i) => first(i).h));
+    const top = rise * back + (tallest - front.h) / 2;
+    const foot = top + front.h;
     // The right edge of each work clears the one before it by the same step.
     const reach = back ? (W - front.w) / back : 0;
     const run = Math.min(reach, narrow ? 20 : 96);
@@ -293,7 +306,7 @@
     for (const f of frames) f.x += shift;
     return {
       frames,
-      height: foot + LINE,
+      height: rise * back + tallest + LINE,
       captions: currentCaption(n, index, { x: frames[index].x, y: foot + 12, w: W - frames[index].x }),
       labels: [],
     };
@@ -334,7 +347,7 @@
       const packed = flush(
         others.map((i) => ratios[i]),
         W,
-        Math.max(tray, narrow ? Math.ceil(others.length / 7) * 50 : 0),
+        Math.max(tray, narrow ? Math.ceil(others.length / 7) * 50 : H < 380 ? Math.ceil(others.length / 14) * 50 : 0),
         g
       );
       const shift = (W - Math.max(...packed.frames.map((f) => f.x + f.w))) / 2;
@@ -386,7 +399,7 @@
     const between = narrow ? 8 : gap * 1.4;
     const g = narrow ? 4 : 6;
     const LABEL = 26;
-    const room = H - LABEL - LINE;
+    let room = H - LABEL - LINE;
     // A busy year takes more lanes, so its column widens instead of
     // shrinking every other work on the page.
     const lay = (s) => {
@@ -398,7 +411,14 @@
       return laid.reduce((sum, c) => sum + Math.max(c.lanes * (s + g) - g, narrow ? 34 : 40), 0) + between * (laid.length - 1);
     };
     const cap = Math.min(room, narrow ? 150 : 230);
-    const s = Math.max(14, largest(cap, (v) => width(v) <= W, 26));
+    const fit = () => largest(cap, (v) => width(v) <= W, 26);
+    let s = fit();
+    // Too small to make out: let the busy years grow past the screen.
+    for (let k = 0; s < 24 && k < 12; k++) {
+      room *= 1.2;
+      s = fit();
+    }
+    s = Math.max(14, s);
     const laid = lay(s);
     const slack = Math.max(0, W - width(s)) / Math.max(1, laid.length);
     const frames = [];
@@ -521,31 +541,67 @@
     const g = narrow ? 6 : gap;
     const room = narrow && n > 14 ? H * 1.35 : H - LINE;
     const lean = W / room; // spread along the longer side of the wall
+    const roots = ratios.map(Math.sqrt);
+    // Plain arrays, since every place tried is held against every work hung.
+    const X = new Float64Array(n),
+      Y = new Float64Array(n),
+      wide = new Float64Array(n),
+      high = new Float64Array(n);
     const pack = (side) => {
-      const frames = [];
-      const done = [];
-      order.forEach((i, k) => {
-        const size = k ? side * SCALE[k % SCALE.length] : side * (n > 1 ? 2.1 : 9);
-        const root = Math.sqrt(ratios[i]);
-        const f = contain(ratios[i], Math.min(size * root, W), Math.min(size / root, room));
-        let best = { x: -f.w / 2, y: -f.h / 2, cost: 0 };
-        if (k) {
-          best = { cost: Infinity };
-          for (const d of done) {
-            const xs = [d.x, d.x + d.w - f.w, d.x + (d.w - f.w) / 2];
-            const ys = [d.y, d.y + d.h - f.h, d.y + (d.h - f.h) / 2];
-            const spots = [];
-            for (const x of xs) spots.push([x, d.y - f.h - g], [x, d.y + d.h + g]);
-            for (const y of ys) spots.push([d.x - f.w - g, y], [d.x + d.w + g, y]);
-            for (const [x, y] of spots) {
-              const cost = Math.hypot((x + f.w / 2) / lean, y + f.h / 2);
-              if (cost < best.cost - 0.5 && done.every((o) => clear({ x, y, ...f }, o, g))) best = { x, y, cost };
-            }
+      // Works stay where they are hung, so what blocked a place last time
+      // most likely blocks it again. Asked first, for each of 12 places.
+      const blockers = new Int16Array(n * 12);
+      let w, h, bestX, bestY, bestCost, hung;
+      const hits = (o, x, y) =>
+        x + w + g > X[o] + 1e-6 && X[o] + wide[o] + g > x + 1e-6 && y + h + g > Y[o] + 1e-6 && Y[o] + high[o] + g > y + 1e-6;
+      const attempt = (x, y, place) => {
+        const across = (x + w / 2) / lean,
+          down = y + h / 2;
+        const cost = Math.sqrt(across * across + down * down);
+        if (cost >= bestCost - 0.5) return;
+        if (hits(blockers[place], x, y)) return;
+        for (let o = 0; o < hung; o++)
+          if (hits(o, x, y)) {
+            blockers[place] = o;
+            return;
+          }
+        bestX = x;
+        bestY = y;
+        bestCost = cost;
+      };
+      for (hung = 0; hung < n; hung++) {
+        const i = order[hung];
+        const size = hung ? side * SCALE[hung % SCALE.length] : side * (n > 1 ? 2.1 : 9);
+        ({ w, h } = contain(ratios[i], Math.min(size * roots[i], W), Math.min(size / roots[i], room)));
+        bestX = -w / 2;
+        bestY = -h / 2;
+        bestCost = Infinity;
+        for (let d = 0; d < hung; d++) {
+          const left = X[d],
+            right = X[d] + wide[d],
+            top = Y[d],
+            foot = Y[d] + high[d];
+          // Nothing beside this work can be nearer the middle than what was found.
+          const across = Math.max(left - w / 2 - g, -(right + w / 2 + g), 0) / lean,
+            down = Math.max(top - h / 2 - g, -(foot + h / 2 + g), 0);
+          if (Math.sqrt(across * across + down * down) >= bestCost - 0.5) continue;
+          let place = d * 12;
+          for (const x of [left, right - w, left + (wide[d] - w) / 2]) {
+            attempt(x, top - h - g, place++);
+            attempt(x, foot + g, place++);
+          }
+          for (const y of [top, foot - h, top + (high[d] - h) / 2]) {
+            attempt(left - w - g, y, place++);
+            attempt(right + g, y, place++);
           }
         }
-        frames[i] = { x: best.x, y: best.y, ...f };
-        done.push(frames[i]);
-      });
+        X[hung] = bestX;
+        Y[hung] = bestY;
+        wide[hung] = w;
+        high[hung] = h;
+      }
+      const frames = [];
+      order.forEach((i, k) => (frames[i] = { x: X[k], y: Y[k], w: wide[k], h: high[k] }));
       return frames;
     };
     // Pack, see how far the hang is from the edges, and try again at that
@@ -577,6 +633,16 @@
     };
   }
 
+  // A turn in one-degree steps, from the top.
+  const STEPS = 360;
+  const COS = [],
+    SIN = [];
+  for (let s = 0; s <= STEPS; s++) {
+    const t = -Math.PI / 2 + (2 * Math.PI * s) / STEPS;
+    COS.push(Math.cos(t));
+    SIN.push(Math.sin(t));
+  }
+
   // The selected work in the middle and the others in order around it.
   // The ring turns by one place with every step.
   function orbit({ ratios, W, H, gap, narrow, index }) {
@@ -584,31 +650,24 @@
     const room = H - LINE;
     // Two rings at most. Beyond that the rest wait out of sight, half of
     // them on either side of the gap at the end of the outer ring.
-    const most = narrow ? 24 : 38;
+    const small = narrow || H < 380; // a phone: each must be large enough to tap
+    const most = small ? 16 : 38;
     const others = [];
     for (let k = 1; k < n; k++) others.push((index + k) % n);
     const waiting = others.length > most ? others.splice(Math.ceil(most / 2), others.length - most) : [];
     const g = narrow ? 5 : Math.max(8, gap * 0.6);
-    const rings = others.length > (narrow ? 12 : 22) ? 2 : 1;
+    const rings = !small && others.length > 22 ? 2 : 1;
     // Walk an ellipse by arc length so the works are evenly spaced.
     const walk = (rx, ry, count, offset) => {
-      const steps = 360;
-      const points = [];
-      let length = 0;
-      let last = null;
-      for (let s = 0; s <= steps; s++) {
-        const t = -Math.PI / 2 + (2 * Math.PI * s) / steps;
-        const p = { x: rx * Math.cos(t), y: ry * Math.sin(t) };
-        if (last) length += Math.hypot(p.x - last.x, p.y - last.y);
-        points.push({ ...p, length });
-        last = p;
-      }
+      const lengths = new Float64Array(STEPS + 1);
+      for (let s = 1; s <= STEPS; s++)
+        lengths[s] = lengths[s - 1] + Math.hypot(rx * COS[s] - rx * COS[s - 1], ry * SIN[s] - ry * SIN[s - 1]);
       const spots = [];
       let s = 0;
       for (let k = 0; k < count; k++) {
-        const target = ((k + offset) / count) * length;
-        while (points[s].length < target) s++;
-        spots.push(points[s]);
+        const target = ((k + offset) / count) * lengths[STEPS];
+        while (lengths[s] < target) s++;
+        spots.push({ x: rx * COS[s], y: ry * SIN[s] });
       }
       return spots;
     };

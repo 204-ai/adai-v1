@@ -19,10 +19,55 @@
   const ratios = new Map();
   const tones = new Map();
 
+  // Lightness is read in a worker, once for each image. Where there is none,
+  // the page decodes the image first and then only has to scale it down.
+  const HERE = document.currentScript.src;
+  const reading = new Map();
+  let reader;
+  function readTone(image) {
+    const { src } = image;
+    if (tones.has(src)) return null;
+    if (!reading.has(src)) {
+      reading.set(
+        src,
+        new Promise((resolve) => {
+          const done = (tone) => {
+            tones.set(src, tone);
+            reading.delete(src);
+            resolve();
+          };
+          if (window.Worker && window.OffscreenCanvas) {
+            if (!reader) {
+              const file = new URL('galleries/tone-worker.js', HERE);
+              file.search = new URL(HERE).search;
+              reader = new Worker(file);
+              reader.waiting = new Map();
+              reader.onmessage = ({ data }) => {
+                reader.waiting.get(data.src)?.(data.tone);
+                reader.waiting.delete(data.src);
+              };
+              reader.onerror = () => {
+                for (const settle of reader.waiting.values()) settle(null);
+                reader.waiting.clear();
+              };
+            }
+            reader.waiting.set(src, done);
+            reader.postMessage(src);
+          } else {
+            image
+              .decode()
+              .then(() => done(lightness(image)))
+              .catch(() => done(null));
+          }
+        })
+      );
+    }
+    return reading.get(src);
+  }
   function lightness(image) {
     const canvas = document.createElement('canvas');
     canvas.width = canvas.height = 12;
-    const ctx = canvas.getContext('2d', { willReadFrequently: true });
+    const ctx = canvas.getContext('2d');
     try {
       ctx.fillStyle = '#0c0c0e';
       ctx.fillRect(0, 0, 12, 12);
@@ -47,6 +92,10 @@
 
   function mount(overlay) {
     const article = overlay.querySelector('.ev-article');
+    // The stylesheet asks for attributes and classes, not :has(). With the
+    // whole Field in the same document, each :has() is looked up again at
+    // every change to the page.
+    delete overlay.dataset.ag;
     const books = article?.querySelector('.ev-publications');
     const works = (books?.content || article)?.querySelector('.ev-works');
     if (!works || !['practitioner', 'collective'].includes(article.dataset.nodeType)) return;
@@ -78,13 +127,22 @@
     const name = document.createElement('span');
     name.className = 'ag-name';
     name.setAttribute('aria-hidden', 'true');
+    name.append('');
     toolbar.append(row, name);
     article.prepend(toolbar);
+    // Changing a text node costs far less than replacing it.
+    const write = (element, text) => {
+      if (element.firstChild.data !== text) element.firstChild.data = text;
+    };
     const nameOf = (button) => button?.getAttribute('aria-label').toLowerCase() || '';
     const showName = (button) => {
-      name.textContent = nameOf(button || tools.find((b) => b.dataset.layout === layout));
+      write(name, nameOf(button || tools.find((b) => b.dataset.layout === layout)));
     };
-    toolbar.addEventListener('pointerover', (e) => showName(e.target.closest('button')));
+    toolbar.addEventListener('pointerover', (e) => {
+      const button = e.target.closest('button');
+      showName(button);
+      if (button?.dataset.layout === 'tone') readTones();
+    });
     toolbar.addEventListener('pointerleave', () => showName());
 
     const heading = document.createElement('div');
@@ -108,11 +166,13 @@
     const before = adjacent(-1, 'Show previous work');
     const after = adjacent(1, 'Show next work');
     const counter = controls.querySelector('span');
+    counter.append('');
     const count = (n) => String(n).padStart(2, '0');
     const wrap = (n) => (n + items.length) % items.length;
     let index = images.findIndex(Boolean);
     let mate = index; // the companion in a pair
     let layout;
+    let opened = false; // the first formation is in place
     let order = null; // reading order where it is not the works' own
     let touch;
     const placed = () => geometry.has(layout);
@@ -134,9 +194,14 @@
     function toneOf(i) {
       const image = images[i];
       if (!image) return null;
-      if (!tones.has(image.src) && image.complete && image.naturalWidth) tones.set(image.src, lightness(image));
-      // Not loaded yet: in the middle until it can be read.
+      // Not read yet: in the middle until it is.
       return tones.has(image.src) ? tones.get(image.src) : 0.5;
+    }
+
+    // Settles when every picture's lightness is known, or null if it is now.
+    function readTones() {
+      const pending = images.map((image) => image && readTone(image)).filter(Boolean);
+      return pending.length ? Promise.all(pending) : null;
     }
 
     // ---------- Placing ----------
@@ -148,7 +213,12 @@
     function measure() {
       const top = works.getBoundingClientRect().top - overlay.getBoundingClientRect().top + overlay.scrollTop;
       width = works.clientWidth;
-      room = Math.max(width < 640 ? 400 : 420, Math.min(1000, innerHeight - top - 20));
+      // A phone on its side has less height than any formation needs under the
+      // title. There a formation fills the screen once it is scrolled to.
+      room =
+        innerHeight < 520
+          ? Math.max(260, innerHeight - 70)
+          : Math.max(width < 640 ? 400 : 420, Math.min(1000, innerHeight - top - 20));
     }
     const px = (style, box) => {
       for (const [key, value] of Object.entries(box)) style[key] = value == null ? '' : value + 'px';
@@ -188,16 +258,19 @@
         bodies[i].style.textAlign = at.align || '';
         bodies[i].classList.toggle('ag-quiet', !caption);
       });
-      labels.replaceChildren(
-        ...result.labels.map(({ text, x, y, w }) => {
-          const label = document.createElement('span');
-          label.textContent = text;
-          px(label.style, { left: x, top: y, width: w });
-          return label;
-        })
-      );
-      if (result.labels.length) works.append(labels);
-      else labels.remove();
+      result.labels.forEach(({ text, x, y, w }, i) => {
+        let label = labels.children[i];
+        if (!label) {
+          label = document.createElement('span');
+          label.append('');
+          labels.append(label);
+        }
+        write(label, text);
+        px(label.style, { left: x, top: y, width: w });
+      });
+      while (labels.children.length > result.labels.length) labels.lastChild.remove();
+      if (!result.labels.length) labels.remove();
+      else if (!labels.isConnected) works.append(labels);
     }
     function unplace() {
       works.style.height = '';
@@ -228,7 +301,7 @@
     function change(apply, duration) {
       const quiet = bodies.map((body) => body.classList.contains('ag-quiet') || !body.offsetParent);
       from ||= layout ? pictures() : null;
-      for (const element of [...boxes, ...bodies, before, after]) morph.stop(element);
+      morph.stop([...boxes, ...bodies, labels, before, after]);
       works.style.transform = '';
       apply();
       if (!from) return;
@@ -238,7 +311,10 @@
         from = null;
         if (!article.isConnected) return;
         const end = pictures();
-        items.forEach((_, i) => morph.move(standIn(i), start[i], end[i], duration));
+        morph.move(
+          items.map((_, i) => ({ element: standIn(i), from: start[i], to: end[i] })),
+          duration
+        );
         if (layout === 'catalogue') morph.show(boxes[index]);
         bodies.forEach((body, i) => {
           if (body.classList.contains('ag-quiet')) return;
@@ -252,7 +328,7 @@
       works.querySelector('.ag-current')?.classList.remove('ag-current');
       items[index].classList.add('ag-current');
       const shown = layout === 'pair' ? mate : index;
-      counter.textContent = count(shown + 1) + ' / ' + count(items.length);
+      write(counter, count(shown + 1) + ' / ' + count(items.length));
       // profile-transition.js leads with the image inside .ag-preview.
       boxes.forEach((box, i) => box.classList.toggle('ag-preview', placed() && i === index));
     }
@@ -291,6 +367,7 @@
           });
           works.prepend(before);
           works.append(after);
+          section.classList.add('ag-beside');
         }
       }
       if (layout === 'catalogue') {
@@ -321,13 +398,15 @@
       for (const b of toolbar.querySelectorAll('[data-layout]'))
         b.setAttribute('aria-pressed', String(b.dataset.layout === layout));
       showName();
-      heading.remove();
-      controls.remove();
-      preview.remove();
+      const steps = items.length > 1 && (layout === 'carousel' || (placed() && layout !== 'columns'));
+      if (!steps) controls.remove();
+      if (layout !== 'catalogue') preview.remove();
       before.remove();
       after.remove();
-      unplace();
+      // Another placed formation writes over all of it.
+      if (!placed()) unplace();
       width = 0;
+      section.classList.remove('ag-beside');
       section.classList.toggle('ag-section', layout !== 'original');
       section.classList.toggle('ag-placed', placed());
       section.classList.toggle('ag-line', placed() && layout !== 'columns');
@@ -336,15 +415,20 @@
       section.classList.toggle('ag-many', layout === 'wall' && items.length > 8);
       if (layout === 'original') {
         delete article.dataset.gallery;
+        delete overlay.dataset.ag;
+        heading.remove();
         mark();
         if (books) books.content.append(section);
         else original.after(section);
         return;
       }
       article.dataset.gallery = layout;
-      divider.before(heading, section);
-      const steps = layout === 'carousel' || (placed() && layout !== 'columns');
-      if (steps && items.length > 1) heading.prepend(controls);
+      overlay.dataset.ag = '';
+      // From one gallery to the next the works stay where they are in the
+      // article. Moving them would build and lay out each of them again.
+      if (!heading.isConnected) divider.before(heading, section);
+      heading.classList.toggle('ag-steps', steps);
+      if (steps && !controls.isConnected) heading.prepend(controls);
       if (layout === 'catalogue') section.append(preview);
       if (!placed()) return select(index);
       if (layout === 'pair') mate = items.length > 1 ? wrap(index + 1) : index;
@@ -352,6 +436,13 @@
       for (const image of images) if (image) image.loading = 'eager';
       mark();
       place();
+      if (layout !== 'tone') return;
+      const opening = !opened;
+      readTones()?.then(() => {
+        if (layout !== 'tone' || !article.isConnected) return;
+        if (opening) place();
+        else change(place, SWITCH);
+      });
     }
     function announce() {
       window.dispatchEvent(new CustomEvent('adai:gallery-layout', { detail: { id: layout } }));
@@ -359,16 +450,25 @@
 
     const reach = (button, behavior) =>
       row.scrollTo({ left: button.offsetLeft - (row.clientWidth - button.offsetWidth) / 2, behavior });
+    let chosen;
     for (const button of tools)
       button.onclick = () => {
         // Another gallery may have taken over the switcher; then the layout behind it can be chosen again.
         if (button.getAttribute('aria-pressed') === 'true') return;
-        change(() => render(button.dataset.layout), SWITCH);
-        const url = new URL(location.href);
-        url.searchParams.set('layout', layout);
-        history.replaceState(history.state, '', url);
-        reach(button, 'smooth');
-        announce();
+        const id = (chosen = button.dataset.layout);
+        const go = () => {
+          if (chosen !== id || !article.isConnected) return;
+          change(() => render(id), SWITCH);
+          const url = new URL(location.href);
+          url.searchParams.set('layout', layout);
+          history.replaceState(history.state, '', url);
+          reach(button, 'smooth');
+          announce();
+        };
+        // The works move once, to where they belong, so their lightness comes first.
+        const tonal = id === 'tone' && readTones();
+        if (tonal) Promise.race([tonal, new Promise((late) => setTimeout(late, 400))]).then(go);
+        else go();
       };
     controls.firstElementChild.onclick = () => step(-1);
     controls.lastElementChild.onclick = () => step(1);
@@ -482,13 +582,21 @@
         else place();
       }, 90);
     }
+    // A work can also arrive under a pointer that rests. Only a pointer that
+    // moves chooses one.
+    let resting = '';
+    const spot = (e) => e.clientX + ' ' + e.clientY;
+    for (const type of ['pointerdown', 'pointermove'])
+      article.addEventListener(type, (e) => (resting = spot(e)), { passive: true });
     items.forEach((item, i) => {
       const show = () => {
         if (layout === 'catalogue' && index !== i) select(i);
       };
-      item.addEventListener('pointerenter', show);
+      item.addEventListener('pointerenter', (e) => {
+        if (spot(e) !== resting) show();
+      });
       boxes[i].addEventListener('pointerenter', (e) => {
-        if (STILL.includes(layout) && e.pointerType !== 'touch') select(i);
+        if (STILL.includes(layout) && e.pointerType !== 'touch' && spot(e) !== resting) select(i);
       });
       item.addEventListener('focusin', (e) => {
         show();
@@ -506,7 +614,7 @@
         const known = ratios.get(image.src);
         const actual = image.naturalWidth / image.naturalHeight;
         ratios.set(image.src, actual);
-        if (layout === 'tone' || !known || Math.abs(known / actual - 1) > 0.01) refresh();
+        if (!known || Math.abs(known / actual - 1) > 0.01) refresh();
       };
       if (image.naturalWidth) size();
       else image.addEventListener('load', size, { once: true });
@@ -514,6 +622,7 @@
     });
     const highlighted = ['chiara-canali', 'vera-molnar'].includes(article.dataset.nodeSlug);
     render(new URLSearchParams(location.search).get('layout') || (highlighted ? 'wall' : 'original'));
+    opened = true;
     reach(tools.find((b) => b.dataset.layout === layout), 'instant');
     announce();
     let seen = innerHeight;
@@ -526,5 +635,10 @@
       place();
     }).observe(section);
   }
+  // A gallery from another script names itself, so the name beside ours goes.
+  window.addEventListener('adai:gallery-layout', ({ detail }) => {
+    const name = document.querySelector('#entity-view .ag-name');
+    if (name) name.hidden = !NATIVE.includes(detail.id) && !geometry.has(detail.id);
+  });
   window.ADAI_ARTIST_GALLERY = { mount };
 })();

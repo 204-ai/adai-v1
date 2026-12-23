@@ -14,36 +14,54 @@
     return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2, w, h };
   }
 
-  const near = (r) =>
-    r.x + r.w / 2 > -80 && r.x - r.w / 2 < innerWidth + 80 && r.y + r.h / 2 > -80 && r.y - r.h / 2 < innerHeight + 80;
+  // Kept here because asking each element for its animations makes the browser
+  // settle all styles again, once for every work.
+  const running = new Map();
 
-  function stop(element) {
-    for (const animation of element.getAnimations?.() || []) if (animation.id === 'ag') animation.cancel();
+  function stop(elements) {
+    for (const element of elements) {
+      const animation = running.get(element);
+      running.delete(element);
+      animation?.cancel();
+    }
   }
 
-  const moving = (element) => Boolean(element.getAnimations?.().some((animation) => animation.id === 'ag'));
+  const moving = (element) => running.has(element);
 
   function run(element, frames, options) {
     const animation = element.animate(frames, { easing: EASE, fill: 'backwards', ...options });
-    animation.id = 'ag';
+    running.set(element, animation);
+    animation.onfinish = () => {
+      if (running.get(element) === animation) running.delete(element);
+    };
   }
 
   function show(element, duration = 220, delay = 0) {
-    stop(element);
+    stop([element]);
     if (!reduced()) run(element, [{ opacity: 0 }, { opacity: 1 }], { duration, delay, easing: 'ease-out' });
   }
 
   // Both rectangles share the picture's proportions, so one scale is enough
-  // and nothing stretches on the way.
-  function move(element, from, to, duration) {
-    if (reduced() || !to) return;
-    if (!from) return show(element, duration * 0.7, duration * 0.25);
-    const dx = from.x - to.x,
-      dy = from.y - to.y,
-      scale = Math.sqrt((from.w * from.h) / (to.w * to.h));
-    if (Math.abs(dx) + Math.abs(dy) < 0.5 && Math.abs(scale - 1) < 0.002) return;
-    if (!near(from) && !near(to)) return;
-    run(element, [{ transform: `translate(${dx}px, ${dy}px) scale(${scale})` }, { transform: 'none' }], { duration });
+  // and nothing stretches on the way. All works are passed together: asking
+  // for the window's size between two animations would lay out the page again.
+  function move(works, duration) {
+    if (reduced()) return;
+    const right = innerWidth + 80,
+      foot = innerHeight + 80;
+    const near = (r) => r.x + r.w / 2 > -80 && r.x - r.w / 2 < right && r.y + r.h / 2 > -80 && r.y - r.h / 2 < foot;
+    for (const { element, from, to } of works) {
+      if (!to) continue;
+      if (!from) {
+        show(element, duration * 0.7, duration * 0.25);
+        continue;
+      }
+      const dx = from.x - to.x,
+        dy = from.y - to.y,
+        scale = Math.sqrt((from.w * from.h) / (to.w * to.h));
+      if (Math.abs(dx) + Math.abs(dy) < 0.5 && Math.abs(scale - 1) < 0.002) continue;
+      if (!near(from) && !near(to)) continue;
+      run(element, [{ transform: `translate(${dx}px, ${dy}px) scale(${scale})` }, { transform: 'none' }], { duration });
+    }
   }
 
   window.ADAI_GALLERY_MORPH = { pictureRect, moving, stop, move, show };

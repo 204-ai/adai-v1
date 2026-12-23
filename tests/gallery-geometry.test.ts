@@ -16,6 +16,8 @@ type Frame = { x: number; y: number; w: number; h: number; hidden?: boolean };
 const shapes = [1, 1.92, 0.72, 1.33, 0.83, 0.5, 1.5, 2.6, 0.3, 4];
 const DESKTOP = { W: 1267, H: 590, gap: 18, narrow: false };
 const PHONE = { W: 354, H: 480, gap: 8, narrow: true };
+const TABLET = { W: 732, H: 690, gap: 12, narrow: false };
+const SIDEWAYS = { W: 708, H: 320, gap: 12, narrow: false }; // a phone on its side
 
 function input(n: number, room: typeof DESKTOP, over = {}) {
   return {
@@ -34,7 +36,7 @@ const overlap = (a: Frame, b: Frame) =>
 
 it("every formation places 1 to 100 works at their own proportions, for any selection", () => {
   for (const id of PLACED)
-    for (const room of [DESKTOP, PHONE])
+    for (const room of [DESKTOP, PHONE, TABLET, SIDEWAYS])
       for (const n of [1, 2, 3, 5, 10, 33, 41, 73, 100])
         for (const index of new Set([0, Math.floor(n / 2), n - 1])) {
           const given = input(n, room, { index, mate: n > 1 ? (index + 1) % n : 0 });
@@ -56,7 +58,7 @@ it("every formation places 1 to 100 works at their own proportions, for any sele
 
 it("works never overlap, except where they stand behind each other", () => {
   for (const id of PLACED.filter((id) => id !== "depth"))
-    for (const room of [DESKTOP, PHONE])
+    for (const room of [DESKTOP, PHONE, TABLET, SIDEWAYS])
       for (const n of [2, 10, 33, 73]) {
         const { frames } = geometry.arrange(id, input(n, room));
         const seen = frames.filter((f: Frame) => !f.hidden);
@@ -68,7 +70,7 @@ it("works never overlap, except where they stand behind each other", () => {
 
 it("keeps every work inside the page width, apart from the strip that runs past it", () => {
   for (const id of PLACED.filter((id) => id !== "strip"))
-    for (const room of [DESKTOP, PHONE])
+    for (const room of [DESKTOP, PHONE, TABLET, SIDEWAYS])
       for (const n of [1, 10, 33, 73]) {
         const { frames } = geometry.arrange(id, input(n, room));
         for (const f of frames.filter((f: Frame) => !f.hidden))
@@ -126,6 +128,29 @@ it("tone goes from dark to light and sets works without an image apart", () => {
   assert.deepEqual([...order], [1, 3, 0, 2]);
   assert.ok(frames[1].x < frames[3].x && frames[3].x < frames[0].x);
   assert.ok(frames[2].y > Math.max(frames[0].y + frames[0].h, frames[1].y + frames[1].h));
+});
+
+it("orbit leaves works large enough to tap on a phone, whichever way it is held", () => {
+  for (const room of [PHONE, SIDEWAYS]) {
+    const ratios = Array.from({ length: 33 }, (_, i) => [0.83, 1.92, 1][i % 3]!);
+    const { frames } = geometry.arrange("orbit", input(33, room, { ratios }));
+    const ring = frames.filter((f: Frame, i: number) => i && !f.hidden);
+    assert.equal(ring.length, 16);
+    // The stylesheet lets a touch land 4 px beside a work.
+    for (const f of ring) assert.ok(Math.max(f.w, f.h) + 8 >= 40, `${f.w} × ${f.h}`);
+  }
+});
+
+it("lead puts the others below on an upright screen and beside on a wide one", () => {
+  const below = geometry.arrange("lead", input(10, TABLET, { index: 1 })).frames;
+  const beside = geometry.arrange("lead", input(10, DESKTOP, { index: 1 })).frames;
+  assert.ok(below[0].y > below[1].y + below[1].h);
+  assert.ok(beside[0].x > beside[1].x + beside[1].w);
+});
+
+it("the gallery's styles do without :has(), which is checked again at every change to the Field", () => {
+  const css = readFileSync(new URL("../public/field/css/artist-gallery.css", import.meta.url), "utf8");
+  assert.doesNotMatch(css, /:has\(/);
 });
 
 it("lists every formation for the picker under the shared contract", () => {
