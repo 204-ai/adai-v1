@@ -45,9 +45,7 @@
       select.value = transition.modeFor(select.dataset.step, params);
       select.disabled = motion.matches;
     }
-    for (const button of panel.querySelectorAll('[data-gallery-option]')) {
-      button.setAttribute('aria-pressed', String(button.dataset.galleryOption === layout));
-    }
+    window.ADAI_STUDY_PICKER.update(layout, Boolean(active));
     for (const button of panel.querySelectorAll('[data-effect]')) {
       const uniform = steps.every((select) => select.value === button.dataset.effect);
       button.setAttribute('aria-pressed', String(uniform));
@@ -130,6 +128,13 @@
       sync();
     }
   });
+  // A layout or graph style chosen elsewhere is kept across Back like one chosen here.
+  for (const [type, key] of [['adai:gallery-layout', 'layout'], ['adai:graph-style', 'graph']]) {
+    window.addEventListener(type, ({ detail }) => {
+      if (detail?.id && detail.id === read().get(key)) choices.set(key, detail.id);
+      sync();
+    });
+  }
   window.addEventListener('adai:entity-ready', sync);
   window.addEventListener('adai:entity-view', sync);
   new MutationObserver(sync).observe(document.body, { attributes: true, attributeFilter: ['class'] });

@@ -42,12 +42,12 @@ export function Credit({ work, site, run, onClose }: { work: ManifestWork; site:
   )
 }
 
-const NEXT_LABEL: Record<Mode, string> = { field: 'Switch to the gallery', gallery: 'Switch to the vortex', vortex: 'Switch to the city', city: 'Switch to the A(DAI) field' }
+const VIEW_NAME: Record<Mode, string> = { field: 'A(DAI) field', gallery: 'gallery', vortex: 'vortex', city: 'city' }
 
 /** Touch screens have no `v` key: this button steps through the A(DAI) field, the gallery, the vortex and the city. */
-export function ModeButton({ mode, onClick }: { mode: Mode; onClick: () => void }) {
+export function ModeButton({ next, onClick }: { next: Mode; onClick: () => void }) {
   return (
-    <button className="mode-button" onClick={onClick} aria-label={NEXT_LABEL[mode]}>
+    <button className="mode-button" onClick={onClick} aria-label={`Switch to the ${VIEW_NAME[next]}`}>
       <svg viewBox="0 0 24 24" aria-hidden="true">
         <path d="M12 12m-1.5 0a1.5 1.5 0 1 0 3 0a3 3 0 1 0 -6 0a4.5 4.5 0 1 0 9 0a6 6 0 1 0 -12 0a7.5 7.5 0 0 0 7.5 7.5" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
       </svg>

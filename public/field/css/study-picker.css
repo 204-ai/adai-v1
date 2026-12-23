@@ -1,0 +1,72 @@
+/* The study panel's thumbnail pickers (study-picker.js) and the framed Coil gallery (spatial-galleries.js).
+   Loads after style.css and refines its #adai-study rules. */
+#adai-study fieldset.study-picker { display: block; min-width: 0; }
+#adai-study fieldset.study-picker[hidden] { display: none; }
+#adai-study fieldset.study-picker legend { position: absolute; clip-path: inset(50%); }
+.study-going { display: flex; gap: 8px; align-items: start; margin-bottom: 6px; }
+.study-going p { flex: 1; min-width: 0; margin: 0; }
+.study-going :is(b, span) { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.study-going b { font-weight: 400; color: #c4e6ff; }
+.study-going span { font-size: 11px; color: #a4a4ab; }
+.study-picker.is-alert .study-going span { color: #e0b56c; white-space: normal; }
+#adai-study .study-going button { min-height: 24px; padding: 0 7px; font-size: 11px; color: #a4a4ab; }
+#adai-study .study-going button[aria-expanded=true] { color: #c4e6ff; border-color: #536c80; }
+
+/* 2px keeps the focus outline inside the scroller. */
+.study-strip {
+  display: flex; gap: 5px; padding: 2px 2px 5px; margin: 0 -2px; position: relative;
+  overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none;
+}
+/* Folded, the row fades at its end to say there is more. */
+.study-picker:not(.is-all) .study-strip { padding-right: 26px; mask-image: linear-gradient(90deg, #000 calc(100% - 26px), transparent); }
+.study-family { display: flex; gap: 3px; flex: none; }
+.study-family::before {
+  content: attr(data-family); writing-mode: vertical-rl; transform: rotate(180deg);
+  font-size: 9px; line-height: 9px; text-align: center; color: #85858d;
+}
+.study-family:not([data-family])::before { display: none; }
+.study-family small { width: 88px; align-self: center; padding-left: 4px; font-size: 10px; line-height: 13px; color: #e0b56c; }
+.is-all .study-strip { flex-wrap: wrap; overflow: visible; }
+.is-all .study-family { flex: 0 1 auto; flex-wrap: wrap; }
+.is-all .study-family small { width: auto; }
+#adai-study .study-strip button {
+  display: grid; justify-items: center; align-content: center; gap: 2px; flex: none;
+  min-width: 54px; min-height: 0; padding: 3px 1px 2px; font-size: 10px; line-height: 13px; white-space: nowrap; color: #b9b9c1;
+}
+#adai-study .study-strip button[aria-pressed=true] { color: #c4e6ff; box-shadow: inset 0 -2px #86b5d5; }
+#adai-study .study-strip svg { display: block; width: 48px; height: 32px; }
+
+/* On a phone the panel has to stay below the graph's centre, so every row is as low as its controls allow. */
+@media (max-width: 640px) {
+  .study-going { margin-bottom: 2px; }
+  .study-going p { pointer-events: none; }
+  .study-picker:not(.is-alert) .study-going span { display: none; }
+  #adai-study .study-going button { min-height: 18px; line-height: 16px; }
+  #adai-study fieldset { margin-bottom: 3px; }
+  .study-strip { padding-bottom: 2px; }
+  /* The destination shares the heading's line. */
+  .study-picker[data-picker=gallery]:not(.is-alert) .study-going { position: relative; align-items: center; margin: -25px 0 5px 118px; }
+  #adai-study fieldset.study-effects { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+  #adai-study fieldset.study-effects legend { position: absolute; clip-path: inset(50%); }
+  #adai-study .study-effects button { font-size: 10px; }
+  #adai-study .study-steps label { display: flex; align-items: center; justify-content: space-between; font-size: 10px; white-space: nowrap; }
+  #adai-study .study-steps select { flex: 0 0 72px; height: 28px; margin: 0; padding: 0 0 0 4px; font-size: 10px; }
+}
+
+/* The framed gallery lies over the article, under the profile's own close button. */
+.sg-frame {
+  position: absolute; inset: 0; z-index: 1; width: 100%; height: 100%; border: 0; background: #000;
+  opacity: 0; pointer-events: none; transition: opacity .4s ease;
+}
+.sg-frame.is-ready { opacity: 1; pointer-events: auto; }
+/* Effects that dock works to the page play on the article. Those that move the page carry the frame along. */
+#entity-view[data-motion]:not([data-motion=margin], [data-motion=aperture]) .sg-frame { opacity: 0; }
+#entity-view:has(> .sg-frame) { overflow: hidden; }
+#entity-view:has(> .sg-frame.is-ready) :is(.ev-header-icons, .ev-rec) { visibility: hidden; }
+#entity-view:has(> .sg-frame) .ag-tools { position: absolute; z-index: 2; top: 24px; left: 24px; right: 24px; margin: 0; }
+@media (max-width: 640px) {
+  #entity-view:has(> .sg-frame) .ag-tools { top: 56px; left: 12px; gap: 0 13px; }
+  #entity-view:not(.ev-margin):has(> .sg-frame) .ev-close { top: 24px; left: 12px; transform: none; padding: 4px; }
+  #entity-view:not(.ev-margin):has(> .sg-frame) .ev-close-key { display: none; }
+}
+@media (prefers-reduced-motion: reduce) { .sg-frame { transition: none; } }

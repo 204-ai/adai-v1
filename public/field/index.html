@@ -22,6 +22,7 @@
   <link rel="stylesheet" href="/field-static/css/entity-view.css?v=20261222j">
   <link rel="stylesheet" href="/field-static/css/artist-gallery.css?v=20261222e">
   <link rel="stylesheet" href="/field-static/css/activity.css?v=20261023a">
+  <link rel="stylesheet" href="/field-static/css/study-picker.css?v=20261223a">
 </head>
 <body>
   <div id="mopey"></div>
@@ -62,13 +63,8 @@
   <details id="adai-study" hidden>
     <summary>Study controls <kbd>D</kbd></summary>
     <button class="study-hide" aria-label="Hide study controls" title="Hide controls (D)">×</button>
-    <fieldset>
-      <legend>Gallery</legend>
-      <button data-gallery-option="original">Original</button>
-      <button data-gallery-option="wall">Full wall</button>
-      <button data-gallery-option="carousel">Carousel</button>
-      <button data-gallery-option="catalogue">Catalogue</button>
-    </fieldset>
+    <fieldset class="study-picker" data-picker="gallery"></fieldset>
+    <fieldset class="study-picker" data-picker="graph" hidden></fieldset>
     <fieldset class="study-effects">
       <legend>Set all transitions</legend>
       <button data-effect="dither">Dither</button>
@@ -103,7 +99,9 @@
   <script defer src="/field-static/js-interface/profile-transition.js?v=20261222k"></script>
   <script defer src="/field-static/js-interface/artist-gallery.js?v=20261222e"></script>
   <script defer src="/field-static/js-interface/entity-view.js?v=20261222j"></script>
-  <script defer src="/field-static/js-interface/study-debug.js?v=20261222k"></script>
+  <script defer src="/field-static/js-interface/spatial-galleries.js?v=20261223a"></script>
+  <script defer src="/field-static/js-interface/study-picker.js?v=20261223a"></script>
+  <script defer src="/field-static/js-interface/study-debug.js?v=20261223a"></script>
   <script defer src="/field-static/js-interface/chat-narrator.js?v=20261013a"></script>
   <script defer src="/field-static/js-interface/search-palette.js?v=20260513a"></script>
   <script defer src="/field-static/js-interface/archivist-chat.js?v=20261013a"></script>

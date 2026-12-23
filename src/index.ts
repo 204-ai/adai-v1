@@ -165,6 +165,13 @@ app.use(
   })
 );
 
+// The digital gallery (digital-gallery/, its own package) beside the field, when it has been built here:
+// the field study frames its 3D views as a profile layout. Never in the server image, so elsewhere this 404s
+// and the study says so.
+app.use("/digital-gallery", express.static(path.join(__dirname, "..", "digital-gallery", "dist")), (_req, res) => {
+  res.status(404).type("text/plain").send("The digital gallery is not built on this server.\n");
+});
+
 // mount routes. The URL intake owns /contribute, /draft/:id, /batch/:id and
 // /auth/:token, so it goes before the page router. /internal/* (worker
 // surface) is mounted ONLY when WORKER_KEY is set (>=16 chars).
