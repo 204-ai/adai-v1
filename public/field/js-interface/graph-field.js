@@ -2057,7 +2057,7 @@
     const e = item && item.edge;
     // Human-attested threads only — embedding-injected items carry edge:null.
     if (!e || item.source === 'embedding' || isDerivedEdge(e)) { hideEdgeAttrib(); return; }
-    const key = `${e.source}${e.target}${e.type}`;
+    const key = `${e.source}\u0001${e.target}\u0001${e.type}`;
     if (key === edgeAttribKey) return;   // already shown/pending for this edge
     hideEdgeAttrib();
     edgeAttribKey = key;
