@@ -220,6 +220,12 @@
   function dither(overlay, origin, src, width, height, image) {
     const rect = image.getBoundingClientRect();
     if (!rect.width || !rect.height || rect.top >= height) return null;
+    // A phone gets fewer dots, still more than twice as dense as on a desktop.
+    const most = Math.round((width * height) / 110);
+    if (src.length > most) {
+      const step = src.length / most;
+      src = Array.from({ length: most }, (_, i) => src[Math.floor(i * step)]);
+    }
     const pattern = stipple(image, src.length);
     if (!pattern) return null;
     const data = matchParticles(src, pattern, width, height, origin);
