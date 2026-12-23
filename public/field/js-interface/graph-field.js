@@ -4164,9 +4164,6 @@
       {
         const study = window.ADAI_FIELD_STUDY;
         const zoomScale = study && typeof study.zoomScale === 'number' ? study.zoomScale : 1;
-        // Camera transform fetched ONCE per frame (one layout read) so the
-        // hover-reveal dots can be projected inline without a per-dot layout read.
-        const T = study && study.getTransform ? study.getTransform() : null;
         // The coloured base constellation is no longer drawn — the white Shape of
         // Time stays primary and colour only blooms through the field dots under
         // the cursor (hover-reveal below). The graph nodes' field positions still
@@ -4175,6 +4172,8 @@
         const colorCores = [];
 
         if (!zoomed && !inPlaceReveal && !inPlaceFocus && cursorX != null && cursorY != null) {
+          // One camera transform for all dots, so they can be projected inline.
+          const T = study && study.getTransform ? study.getTransform() : null;
           const rect = T ? null : (bundle.canvasRect || { left: 0, top: 0, width: w, height: h });
           const sx = rect ? rect.width / bundle.brandW : 1;
           const sy = rect ? rect.height / bundle.brandH : 1;
