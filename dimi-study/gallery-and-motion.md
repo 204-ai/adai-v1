@@ -6,7 +6,7 @@ The original walk, the exhibition room and the original profile each give visito
 
 Open `/field?debug=1&seed=1058&layout=wall&transition=bokeh` or press **D** in the Field. Tap **Study controls** to collapse or expand the panel. Choose a layout and effect before entering a profile or switch while it is open. The URL keeps both choices.
 
-**Replay entrance** uses the visible work without reloading the article or moving the camera. Press Escape after the replay to test the return. For a profile with no image in view, choose Bokeh. On an individual artwork the gallery setting applies to the next artist.
+**Replay entrance** uses the visible work without reloading the article or moving the camera. Press Escape after the replay to test the return. For a profile with no image in view, Shelf slides the article upward and Point follows the heading. On an individual artwork the gallery setting applies to the next artist.
 
 ## Current Field prototype
 
@@ -25,8 +25,12 @@ The [layout switcher](../public/field/js-interface/artist-gallery.js) uses the e
 |---|---:|---:|---|
 | Bokeh | 2.35 s | 1.65 s | The Field softens into discs of colour arranged around visible images and type, then sharpens into the page. |
 | Dither | 3.10 s | 2.17 s | The dots assemble into a print, resolve into the image and settle into its position on the page. |
+| Shelf | 1.45 s | 1.02 s | A row of visible works rises from below the Field. Each work moves into its own place on the page. |
+| Point | 0.85 s | 0.60 s | A dot expands into the featured work or travels to the title. |
+| Margin | 0.53 s | 0.37 s | The profile slides in. Tap the exposed Field on the left or above on mobile to return. |
+| Aperture | 0.76 s | 0.53 s | A circle opens at the chosen point and reveals the profile. |
 
-Try `/field?seed=1058&transition=bokeh&layout=wall` or `/field?seed=1058&transition=dither&layout=carousel`. Switch layouts or advance a slide before leaving. The [return animation](../public/field/js-interface/profile-transition.js) starts with the visible page. Closing mid-animation reverses from that frame. Close, Escape, the Field links and browser Back within the Field can all trigger the return. Browser history determines whether Back restores a neighbourhood or the full Field.
+Try `/field?debug=1&seed=1058&transition=shelf&layout=wall` or `/field?seed=1058&transition=dither&layout=carousel`. Switch layouts or advance a slide before leaving. The [return animation](../public/field/js-interface/profile-transition.js) starts with the visible page. Closing mid-animation reverses from that frame. Close, Escape, the Field links and browser Back within the Field can all trigger the return. Browser history determines whether Back restores a neighbourhood or the full Field.
 
 Reduced motion skips the profile effects. Dither also exits immediately without a usable image in view. Standalone article links open outside the Field and have no underlying camera to restore.
 
@@ -45,11 +49,8 @@ Reduced motion skips the profile effects. Dither also exits immediately without 
 | Treatment | Behaviour |
 |---|---|
 | Hover and highlights | A local colour change and ring mark the point. In the hover study, pausing for 135 ms brings out the preview over 320 ms. The highlights study offers six makers from Synthetic Horizons. The current Field features Canali and Molnár. |
-| Point · 850 ms | Follow the chosen dot into a portrait or work. Back retraces the movement. |
-| Margin · 530 ms | A panel slides in and leaves a clickable strip of the Field beside or above it. |
-| Aperture · 760 ms | A circular opening grows from the selected point. |
 | Exhibition browsing · 390 ms | Move sideways between neighbours. Bring a work forward to inspect it. |
 | Early Dither · 3.25 s in, 1.85 s out | A standalone particle study preceded the two-click Field integration. |
 | Spatial gallery motion | Gallery uses a camera approach, distance dither, soft coloured dots and a fade through black on long jumps. Vortex lifts works and dives through a wormhole. City flies between façades and pulls back to an aerial view. |
 
-The spatial gallery belongs to the separate digital-gallery application. The earlier studies are comparison prototypes. Only the four artist layouts and the two profile effects above are selectable in this Field branch.
+The spatial gallery belongs to the separate digital-gallery application. The earlier studies are comparison prototypes. This Field branch includes four artist layouts and six profile effects.

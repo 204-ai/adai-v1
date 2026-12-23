@@ -744,3 +744,49 @@ body.ev-locked #adai-study { bottom: max(16px, env(safe-area-inset-bottom)); }
   #adai-study kbd { display: none; }
   #adai-study button { min-height: 40px; }
 }
+
+/* The Field behind the article stays in place. During a slide the
+   transformed article would otherwise pull its fixed close button inside. */
+#entity-view[data-motion=margin] .ev-close { visibility: hidden; }
+#entity-view.ev-margin[data-motion=margin] .ev-header-icons { top: 16px; }
+body:has(#entity-view.ev-margin.is-open) :is(#adai-breadcrumb, #adai-edge-filter, #adai-embed-strip, #archivist-bar, #rooms, #adai-intro) {
+  visibility: hidden;
+}
+/* Margin leaves the neighbourhood visible as a single return target. */
+#entity-view.ev-margin {
+  --field-edge: clamp(148px, 20vw, 340px);
+  left: var(--field-edge);
+  border-left: 1px solid #47474f;
+}
+#entity-view.ev-margin .ev-rec { display: none; }
+#entity-view.ev-margin .ev-close {
+  inset: 0 auto 0 0;
+  width: var(--field-edge);
+  transform: none;
+  border: none;
+  background: #0c0c0e42;
+  align-items: center;
+  justify-content: center;
+}
+#entity-view.ev-margin .ev-close::before {
+  content: '← Field';
+  padding: 10px 14px;
+  color: #e8e6e1;
+  background: #0c0c0ef2;
+  border: 1px solid #66666c;
+}
+#entity-view.ev-margin .ev-close:hover::before { border-color: #9fc8e3; color: #9fc8e3; }
+#entity-view.ev-margin .ev-close > span { display: none; }
+@media (max-width: 820px) {
+  #entity-view.ev-margin {
+    --field-edge: clamp(64px, 13svh, 110px);
+    left: 0; top: var(--field-edge);
+    border-left: none; border-top: 1px solid #47474f;
+  }
+  #entity-view.ev-margin .ev-close { inset: 0 0 auto; width: 100%; height: var(--field-edge); }
+  #entity-view.ev-margin .ev-header-icons { top: calc(var(--field-edge) + 10px); }
+}
+@media (max-width: 640px) {
+  #adai-study fieldset:last-of-type { grid-template-columns: repeat(3, 1fr); }
+  body:not(.ev-locked) #adai-study { max-height: max(86px, 50dvh - 142px); }
+}

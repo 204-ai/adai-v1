@@ -255,6 +255,7 @@
     returning = null;
     entrance?.finish();
     const el = ensureContainer();
+    window.ADAI_PROFILE_TRANSITION?.applyMode(el);
     const seq = ++STATE.seq;
     entrance = fromDot ? window.ADAI_PROFILE_TRANSITION?.begin(el, fromDot) : null;
     STATE.open = true;
@@ -299,6 +300,12 @@
     if (node) fillEmbeddings(node);
   }
 
+  function updateEffect() {
+    if (!STATE.open) return;
+    entrance?.finish();
+    window.ADAI_PROFILE_TRANSITION?.applyMode(document.getElementById('entity-view'));
+  }
+
   // Repaint the current article without refetching or adding a history entry.
   function replay() {
     const el = document.getElementById('entity-view');
@@ -320,7 +327,7 @@
     el.setAttribute('aria-hidden', 'true');
     const clear = () => {
       if (seq !== STATE.seq) return;
-      el.classList.remove('is-open');
+      el.classList.remove('is-open', 'ev-margin');
       el.innerHTML = '';
       document.body.classList.remove('ev-locked');
       returning = null;
@@ -548,5 +555,5 @@
   });
 
   // Public API.
-  window.ADAI_ENTITY_VIEW = { open, replay, close: (reason) => close(reason), get isOpen() { return STATE.open; }, get currentId() { return STATE.currentId; } };
+  window.ADAI_ENTITY_VIEW = { open, replay, updateEffect, close: (reason) => close(reason), get isOpen() { return STATE.open; }, get currentId() { return STATE.currentId; } };
 })();

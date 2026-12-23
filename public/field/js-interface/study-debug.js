@@ -78,6 +78,7 @@
       } else set('layout', galleryOption);
     } else if (effect) {
       set('transition', effect);
+      view.updateEffect();
       const select = document.querySelector('#adai-breadcrumb .adai-transition');
       if (select) select.value = effect;
     } else if (button === replay) {

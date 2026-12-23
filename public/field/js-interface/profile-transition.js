@@ -3,13 +3,15 @@
  * the image, the address and the close action. This layer only paints over it.
  */
 (() => {
-  const duration = { dither: 3100, bokeh: 2350 };
+  const duration = { dither: 3100, bokeh: 2350, point: 850, margin: 530, aperture: 760, shelf: 1450 };
   function currentMode() {
-    return new URLSearchParams(window.location.search).get('transition') === 'bokeh' ? 'bokeh' : 'dither';
+    const mode = new URLSearchParams(window.location.search).get('transition');
+    return Object.hasOwn(duration, mode) ? mode : 'dither';
   }
 
   function bindSelector(select) {
     if (!select) return;
+    for (const effect of Object.keys(duration)) select.add(new Option(effect, effect));
     select.value = currentMode();
     select.addEventListener('change', () => {
       const url = new URL(window.location.href);
@@ -432,25 +434,132 @@
     };
   }
 
-  // The reader may have changed slides, switched layouts, or scrolled
-  // past the original hero. Only lift a work that is actually in view.
-  function visibleWork(overlay) {
-    const images = overlay.querySelectorAll(
-      '.ag-current .ev-work-img img, .ag-preview img, .ev-hero img, .ev-work-img img'
-    );
-    let best = null,
-      area = 0;
+  // Project the same visible pixels as the gallery, including partially
+  // scrolled works. In a catalogue the large preview takes precedence.
+  const workImages = '.ev-hero img, .ev-work-img img, .ag-adjacent img, .ag-preview img';
+  function workFrames(overlay, width, height) {
+    const images = overlay.querySelectorAll(workImages);
+    const frames = [];
     for (const image of images) {
       if (!image.complete) continue;
-      const box = visibleArt(image, innerWidth, innerHeight);
+      const box = visibleArt(image, width, height);
       if (!box) continue;
-      if (image.closest('.ag-preview, [data-gallery="carousel"] .ag-current, .ev-hero')) return image;
-      if (box.w * box.h > area) {
-        area = box.w * box.h;
-        best = image;
-      }
+      const main = image.closest('.ag-preview, [data-gallery="carousel"] .ag-current, .ev-hero');
+      frames.push({
+        image,
+        ...box,
+        priority: main ? Infinity : box.w * box.h,
+        opacity: image.closest('.ag-adjacent') ? 0.5 : 1,
+      });
     }
-    return best;
+    return frames.sort((a, b) => b.priority - a.priority);
+  }
+
+  function point(overlay, origin, width, height) {
+    const work = workFrames(overlay, width, height)[0];
+    const title = overlay.querySelector('.ev-title')?.getBoundingClientRect();
+    const x = work ? work.left + work.w / 2 : title ? title.left + 12 : width / 2;
+    const y = work ? work.top + work.h / 2 : title ? title.top + title.height / 2 : height / 2;
+    return (ctx, t) => {
+      const travel = smooth(0, 0.92, t);
+      const cx = origin.x + (x - origin.x) * travel;
+      const cy = origin.y + (y - origin.y) * travel;
+      overlay.style.opacity = String(smooth(0.36, 0.94, t));
+      ctx.globalAlpha = 1 - smooth(0.08, work ? 0.32 : 0.88, t);
+      ctx.fillStyle = '#b7ddf6';
+      ctx.beginPath();
+      ctx.arc(cx, cy, 6, 0, Math.PI * 2);
+      ctx.fill();
+      if (!work) return;
+      const w = 12 + (work.w - 12) * travel;
+      const h = 12 + (work.h - 12) * travel;
+      ctx.globalAlpha = smooth(0.04, 0.18, t) * (1 - smooth(0.9, 1, t));
+      ctx.drawImage(work.image, ...work.crop, cx - w / 2, cy - h / 2, w, h);
+    };
+  }
+
+  // A temporary row of works rises into view, then each work moves to
+  // its position in the actual page. No assumptions about the column count.
+  function shelf(overlay, width, height) {
+    const frames = [];
+    const seen = new Set();
+    for (const frame of workFrames(overlay, width, height)) {
+      // Avoid lifting a sliver of the next row at the viewport edge.
+      if (frame.crop[3] < frame.image.naturalHeight * 0.5) continue;
+      // The pinned catalogue preview and its thumbnail refer to one work.
+      const id = frame.image.closest('a[data-node-id]')?.dataset.nodeId || frame.image.currentSrc;
+      if (seen.has(id)) continue;
+      seen.add(id);
+      frames.push(frame);
+      if (frames.length === (width < 640 ? 3 : 6)) break;
+    }
+    frames.sort((a, b) => (Math.abs(a.top - b.top) < 8 ? a.left - b.left : a.top - b.top));
+    const count = frames.length;
+    const controls = document.querySelector('#adai-study[open]:not([hidden])')?.getBoundingClientRect();
+    const available = controls && width >= 820 ? controls.left : width;
+    const cell = Math.min((available * 0.88) / Math.max(1, count), height * 0.48);
+    const baseline = Math.max(
+      height * 0.38,
+      Math.min(height * 0.66, controls && available === width ? controls.top - 24 : height)
+    );
+    return (ctx, t) => {
+      const settle = smooth(0.55, 0.94, t);
+      const rise = smooth(0, 0.36, t);
+      const rail = height + 12 + (baseline - height - 12) * rise;
+      if (!count) {
+        overlay.style.opacity = String(smooth(0.12, 0.62, t));
+        overlay.style.transform = 'translateY(' + 100 * (1 - smooth(0, 0.92, t)) + '%)';
+        return;
+      }
+      overlay.style.opacity = String(smooth(0.62, 0.95, t));
+      ctx.globalAlpha = 0.78 * rise * (1 - settle);
+      ctx.fillStyle = '#0c0c0e';
+      ctx.fillRect(0, 0, width, height);
+      ctx.globalAlpha = rise * (1 - settle);
+      ctx.fillStyle = '#a4a4ab';
+      ctx.fillRect((available - cell * count) / 2, rail, cell * count, 1);
+      frames.forEach((f, i) => {
+        const delay = (0.13 * i) / Math.max(1, count - 1);
+        const lift = smooth(delay, 0.29 + delay, t);
+        const scale = Math.min((cell * 0.88) / f.w, (height * 0.34) / f.h, (baseline * 0.85) / f.h);
+        const sw = f.w * scale,
+          sh = f.h * scale;
+        const left = available / 2 + (i - (count - 1) / 2) * cell - sw / 2;
+        const top = height + (baseline - height - sh - 10) * lift;
+        const move = smooth(0.56 + delay * 0.5, 0.94, t);
+        ctx.globalAlpha = (1 - smooth(0.92, 1, t)) * (1 - move * (1 - f.opacity));
+        ctx.drawImage(
+          f.image,
+          ...f.crop,
+          left + (f.left - left) * move,
+          top + (f.top - top) * move,
+          sw + (f.w - sw) * move,
+          sh + (f.h - sh) * move
+        );
+      });
+    };
+  }
+
+  function pageMotion(overlay, effect, origin, width, height) {
+    const radius = Math.hypot(Math.max(origin.x, width - origin.x), Math.max(origin.y, height - origin.y));
+    return (_, t) => {
+      const amount = smooth(0, 1, t);
+      overlay.style.opacity = '1';
+      if (effect === 'aperture') {
+        overlay.style.clipPath = `circle(${amount * radius}px at ${origin.x}px ${origin.y}px)`;
+      } else {
+        const axis = width > 820 ? 'X' : 'Y';
+        overlay.style.transform = `translate${axis}(${(1 - amount) * 100}%)`;
+      }
+    };
+  }
+
+  function visibleWork(overlay) {
+    return workFrames(overlay, innerWidth, innerHeight)[0]?.image || null;
+  }
+
+  function applyMode(overlay) {
+    overlay.classList.toggle('ev-margin', currentMode() === 'margin');
   }
 
   function begin(overlay, origin, { effect = currentMode(), onReturn = null, target = null } = {}) {
@@ -458,7 +567,9 @@
     const motion = window.matchMedia('(prefers-reduced-motion: reduce)');
     const field = window.ADAI_FIELD_STUDY;
     const dots = window.__adaiDotRegistry;
-    if (motion.matches || !field?.getTransform || !dots?.length || document.hidden) return null;
+    const particles = effect === 'bokeh' || effect === 'dither';
+    if (motion.matches || document.hidden || (particles && (!field?.getTransform || !dots?.length)))
+      return null;
 
     // Keep the live neighbourhood visible while the normal entity request
     // runs. Bound the wait, including decode time, for a slow or offline image.
@@ -474,10 +585,11 @@
       clearTimeout(timer);
       layer?.remove();
       layer = null;
+      overlay.removeAttribute('data-motion');
       overlay.style.removeProperty('opacity');
-      if (effect === 'bokeh') {
-        overlay.style.removeProperty('filter');
-      }
+      if (effect === 'bokeh') overlay.style.removeProperty('filter');
+      if (effect === 'margin' || effect === 'shelf') overlay.style.removeProperty('transform');
+      if (effect === 'aperture') overlay.style.removeProperty('clip-path');
       onReturn?.();
     }
     if (!onReturn) overlay.style.opacity = '0';
@@ -527,29 +639,58 @@
                 ) || overlay.querySelector('.ev-hero img'));
           if (!image) return finish();
           await image.decode();
-          if (signal.aborted) return;
+        } else if (!onReturn && (effect === 'shelf' || effect === 'point')) {
+          // Give the first row a brief chance to decode together. A slow or
+          // broken thumbnail must not hold up the whole page.
+          const visible = [...overlay.querySelectorAll(workImages)]
+            .filter((img) => {
+              const box = img.getBoundingClientRect();
+              return box.width && box.height && box.top < innerHeight && box.top + box.height > 0;
+            })
+            .slice(0, 10);
+          const pending = visible.map((img) => img.decode());
+          if (pending.length) {
+            let timeout;
+            await Promise.race([
+              Promise.allSettled(pending),
+              new Promise((resolve) => {
+                timeout = setTimeout(resolve, 320);
+              }),
+            ]);
+            clearTimeout(timeout);
+          }
         }
+        if (signal.aborted) return;
         const width = innerWidth,
           height = innerHeight;
-        const camera = field.getTransform();
-        if (!camera) return finish();
-        const src = projectDots(width, height, camera, dots);
-        const draw =
-          effect === 'bokeh'
-            ? bokeh(overlay, origin, src, width, height)
-            : dither(overlay, origin, src, width, height, image);
+        let draw;
+        if (particles) {
+          const camera = field.getTransform();
+          if (!camera) return finish();
+          const src = projectDots(width, height, camera, dots);
+          draw =
+            effect === 'bokeh'
+              ? bokeh(overlay, origin, src, width, height)
+              : dither(overlay, origin, src, width, height, image);
+        } else if (effect === 'point') draw = point(overlay, origin, width, height);
+        else if (effect === 'shelf') draw = shelf(overlay, width, height);
+        else draw = pageMotion(overlay, effect, origin, width, height);
         if (!draw) return finish();
-        layer = document.createElement('canvas');
-        layer.className = 'ev-' + effect;
-        layer.setAttribute('aria-hidden', 'true');
-        layer.style.cssText =
-          'position:fixed;inset:0;width:100%;height:100%;pointer-events:none;z-index:1001';
-        const scale = Math.min(2, devicePixelRatio || 1);
-        layer.width = Math.round(width * scale);
-        layer.height = Math.round(height * scale);
-        const ctx = layer.getContext('2d');
-        ctx.scale(scale, scale);
-        document.body.appendChild(layer);
+        let ctx;
+        if (effect !== 'margin' && effect !== 'aperture') {
+          layer = document.createElement('canvas');
+          layer.className = 'ev-' + effect;
+          layer.setAttribute('aria-hidden', 'true');
+          layer.style.cssText =
+            'position:fixed;inset:0;width:100%;height:100%;pointer-events:none;z-index:1001';
+          const scale = Math.min(2, devicePixelRatio || 1);
+          layer.width = Math.round(width * scale);
+          layer.height = Math.round(height * scale);
+          ctx = layer.getContext('2d');
+          ctx.scale(scale, scale);
+          document.body.appendChild(layer);
+        }
+        overlay.setAttribute('data-motion', effect);
         clearTimeout(timer);
         // A stalled frame loop must also release the article.
         timer = setTimeout(finish, length + 250);
@@ -560,7 +701,7 @@
           lastFrame = now;
           playhead = clamp(playhead + (onReturn ? -elapsed / (length * 0.7) : elapsed / length));
           if (onReturn ? playhead <= 0 : playhead >= 1) return finish();
-          ctx.clearRect(0, 0, width, height);
+          ctx?.clearRect(0, 0, width, height);
           draw(ctx, playhead);
           frame = requestAnimationFrame(paint);
         }
@@ -574,7 +715,7 @@
     function reverse(done) {
       if (signal.aborted) return false;
       onReturn = done;
-      if (!layer || !playhead) finish();
+      if (!playhead) finish();
       else {
         clearTimeout(timer);
         timer = setTimeout(finish, length * 0.7 * playhead + 250);
@@ -609,5 +750,5 @@
     else done();
     return exit;
   }
-  window.ADAI_PROFILE_TRANSITION = { begin, leave, replay, currentMode, bindSelector };
+  window.ADAI_PROFILE_TRANSITION = { begin, leave, replay, currentMode, applyMode, bindSelector };
 })();

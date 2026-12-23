@@ -12,7 +12,7 @@ function field({ reduced = false, missing = false, blocked = false, mode = "dith
   const ctx = {
     canvas: { style: {} },
     createRadialGradient: () => ({ addColorStop() {} }),
-    scale() {}, clearRect() {},
+    scale() {}, clearRect() {}, beginPath() {}, arc() {}, fill() {},
     fillRect(...rect: number[]) { cells.push(rect); },
     drawImage(_: unknown, ...rect: number[]) { images.push(rect); },
     getImageData(_: number, __: number, w: number, h: number) {
@@ -21,6 +21,7 @@ function field({ reduced = false, missing = false, blocked = false, mode = "dith
     },
   };
   const document = Object.assign(new EventTarget(), {
+    querySelector: () => null,
     createElement: () => ({
       style: {}, setAttribute() {}, getContext: () => ctx,
       remove() { attached = false; },
@@ -33,7 +34,12 @@ function field({ reduced = false, missing = false, blocked = false, mode = "dith
     getBoundingClientRect: () => ({ left: 100, top: 100, width: 400, height: 200 }),
   };
   const overlay = Object.assign(new EventTarget(), {
-    style: { opacity: "", filter: "", transform: "", removeProperty(key: "opacity" | "filter" | "transform") { this[key] = ""; } },
+    setAttribute() {}, removeAttribute() {},
+    style: { opacity: "", filter: "", transform: "", clipPath: "",
+      removeProperty(key: "opacity" | "filter" | "transform" | "clip-path") {
+        this[key === "clip-path" ? "clipPath" : key] = "";
+      },
+    },
     querySelector: () => missing ? null : image,
     querySelectorAll: (selector: string) => !missing && selector.includes("img") ? [image] : [],
   });
@@ -223,4 +229,56 @@ it("skips replay with reduced motion or no visible dither image", () => {
     assert.equal(f.attached(), false);
     assert.equal(f.overlay.style.opacity, "");
   }
+});
+
+it("replays and reverses the four additional effects from the current profile", async () => {
+  for (const [mode, length] of Object.entries({ shelf: 1450, point: 850, aperture: 760, margin: 530 })) {
+    const f = field({ mode });
+    await f.entrance.reveal();
+    const half = f.paint(length / 2);
+    if (mode === "aperture") assert.match(f.overlay.style.clipPath, /^circle\(.+ at 15px 46px\)$/);
+    else if (mode === "margin") assert.equal(f.overlay.style.transform, "translateY(50%)");
+    else assert.equal(half.images.length, 1);
+    let count = 0;
+    assert.equal(f.api.leave(f.overlay, f.entrance, () => count++), f.entrance);
+    f.paint(length * 0.86);
+    assert.equal(count, 1);
+    assert.equal(f.overlay.style.clipPath + f.overlay.style.transform + f.overlay.style.opacity, "");
+    assert.equal(f.attached(), false);
+    const replay = f.api.replay(f.overlay);
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    f.paint(length + 1);
+    const exit = f.api.leave(f.overlay, replay, () => count++);
+    assert.equal(exit.effect, mode);
+    f.paint(length * 0.71);
+    assert.equal(count, 2);
+    assert.equal(f.attached(), false);
+    assert.equal(field({ mode, reduced: true }).entrance, null);
+  }
+});
+
+it("keeps a shelf of distinct works and docks each to its visible image", async () => {
+  const f = field({ mode: "shelf" });
+  const second = { ...f.image, currentSrc: "other.jpg",
+    getBoundingClientRect: () => ({ left: 420, top: 100, width: 120, height: 120 }) };
+  const belowFold = { ...f.image, currentSrc: "clipped.jpg",
+    getBoundingClientRect: () => ({ left: 200, top: 388, width: 120, height: 120 }) };
+  f.overlay.querySelectorAll = () => [f.image, { ...f.image }, second, belowFold];
+  await f.entrance.reveal();
+  const shelf = f.paint(700).images;
+  assert.equal(shelf.length, 2);
+  assert.equal(shelf[0][5] + shelf[0][7], shelf[1][5] + shelf[1][7]);
+  assert.deepEqual(f.paint(1400).images.map(rect => rect.slice(-4)), [[200, 100, 200, 200], [420, 100, 120, 120]]);
+  f.entrance.finish();
+});
+
+it("uses the page for a text-only shelf and falls back safely on unknown modes", async () => {
+  const f = field({ mode: "shelf", missing: true });
+  await f.entrance.reveal();
+  f.paint(600);
+  assert.match(f.overlay.style.transform, /^translateY/);
+  f.window.dispatchEvent(new Event("resize"));
+  assert.equal(f.overlay.style.transform, "");
+  f.window.location.search = "?transition=constructor";
+  assert.equal(f.api.currentMode(), "dither");
 });
