@@ -87,9 +87,9 @@
   body:not(.ev-locked) #adai-study[open] { max-height: 40dvh; }
   #adai-study[open] summary {
     position: sticky; top: 0; z-index: 1; margin: 0 -12px; padding: 0 12px; background: #101013;
-    display: flex; justify-content: space-between;
+    display: flex; gap: 1ch;
   }
-  #adai-study[open] summary::after { content: 'close'; color: #9fc8e3; }
+  #adai-study[open] summary::after { content: 'close'; margin-left: auto; color: #9fc8e3; }
   #adai-study fieldset { margin-bottom: 8px; }
   #adai-study button, #adai-study .study-going button { min-height: 44px; }
   #adai-study .study-going { align-items: center; margin-bottom: 0; }
