@@ -132,7 +132,7 @@
 #entity-view:has(> .sg-frame.is-ready) :is(.ev-header-icons, .ev-rec) { visibility: hidden; }
 #entity-view:has(> .sg-frame) .ag-tools { position: absolute; z-index: 2; top: 24px; left: 24px; right: 24px; margin: 0; }
 @media (max-width: 768px) {
-  #entity-view:has(> .sg-frame) .ag-tools { top: 56px; left: 12px; gap: 0 13px; }
+  #entity-view:has(> .sg-frame) .ag-tools { top: 74px; left: 12px; gap: 0 13px; }
   #entity-view:not(.ev-margin):has(> .sg-frame) .ev-close { top: 24px; left: 12px; transform: none; padding: 4px; }
   #entity-view:not(.ev-margin):has(> .sg-frame) .ev-close-key { display: none; }
 }
