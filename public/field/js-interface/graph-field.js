@@ -327,6 +327,7 @@
   // Cache by URL. R2 sends `Access-Control-Allow-Origin: *`, so crossOrigin
   // works and we can drawImage onto canvas without tainting it.
   const __imgCache = new Map();
+  let imagesLoaded = 0;
   function getImageFor(node) {
     if (!node || !CFG.THUMB_TYPES.includes(node.type)) return null;
     const url = pickImageUrl(node);
@@ -336,7 +337,7 @@
       const img = new Image();
       img.crossOrigin = 'anonymous';
       entry = { img, status: 'loading' };
-      img.addEventListener('load', () => { entry.status = 'ready'; });
+      img.addEventListener('load', () => { entry.status = 'ready'; imagesLoaded++; });
       img.addEventListener('error', () => { entry.status = 'error'; });
       img.src = url;
       __imgCache.set(url, entry);
@@ -4189,7 +4190,7 @@
     const canRest = createCoverPause();
 
     function frame() {
-      if (canRest([bundle.focusedId, bundle.viewLevel, bundle.inPlaceNeighbors, w, h])) {
+      if (canRest([bundle.focusedId, bundle.viewLevel, bundle.inPlaceNeighbors, imagesLoaded, w, h])) {
         requestAnimationFrame(frame);
         return;
       }
