@@ -616,8 +616,14 @@
       renderDetailCanvas(renderMode);
     }
 
-    function animateCamera(targetCamera, onComplete, renderMode = 'zoom') {
+    function animateCamera(targetCamera, onComplete, renderMode = 'zoom', instant = false) {
       if (animationFrame) cancelAnimationFrame(animationFrame);
+      if (instant) {
+        animationFrame = 0;
+        applyCamera(targetCamera, renderMode === 'reset' ? 'hidden' : 'final');
+        onComplete?.();
+        return;
+      }
       const from = { ...camera };
       const start = performance.now();
       lastDetailMotionFrame = 0;
@@ -661,6 +667,8 @@
         : findNearestDot(focusX, focusY, stageScreenScale);
       const zoom = zoomForDot(dot, stageScreenScale);
 
+      const motion = !getGraphField()?.focusedId &&
+        window.ADAI_PROFILE_TRANSITION?.graphMotion(options.graphNodeId);
       document.body.classList.add('field-study-zoomed');
       document.body.dataset.fieldZoomScale = zoom.scale.toFixed(4);
       document.body.dataset.fieldZoomRawScale = zoom.rawScale.toFixed(4);
@@ -673,8 +681,10 @@
         x: stage.offsetWidth / 2 - focusX * zoom.scale,
         y: stage.offsetHeight / 2 - focusY * zoom.scale
       }, () => {
-        if (options.syncGraph !== false) engageGraphNode(options.graphNodeId);
-      });
+        if (options.syncGraph === false) return;
+        if (motion) getGraphField()?.focusInPlace(options.graphNodeId, { fromFieldStudy: true });
+        else engageGraphNode(options.graphNodeId);
+      }, 'zoom', motion);
     }
 
     function zoomToNode(nodeId, options = {}) {
@@ -712,6 +722,8 @@
     }
 
     function reset(options = {}) {
+      const motion = options.type !== 'resize' && zoomed &&
+        window.ADAI_PROFILE_TRANSITION?.graphMotion(document.body.dataset.fieldGraphNode, true);
       clearDetailCanvas();
       getGraphField()?.hideOverlay?.();
       if (camera.scale > BITMAP_SCALE_CAP) {
@@ -728,7 +740,7 @@
           canvas.style.opacity = '';
         });
         clearDetailCanvas();
-      }, 'reset');
+      }, 'reset', motion);
       document.body.classList.remove('field-study-zoomed');
       delete document.body.dataset.fieldZoomScale;
       delete document.body.dataset.fieldZoomRawScale;

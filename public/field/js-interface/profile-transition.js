@@ -1,12 +1,17 @@
 /**
- * Optional transitions for the Field's native profile overlay. The article owns
- * the image, the address and the close action. This layer only paints over it.
+ * Optional effects for Field ↔ graph ↔ profile. The camera, address and
+ * article still own navigation. This layer paints over the destination.
  */
 (() => {
   const duration = { dither: 3100, bokeh: 2350, point: 850, margin: 530, aperture: 760, shelf: 1450 };
   function currentMode() {
     const mode = new URLSearchParams(window.location.search).get('transition');
     return Object.hasOwn(duration, mode) ? mode : 'dither';
+  }
+
+  function enabled(step) {
+    const steps = new URLSearchParams(window.location.search).get('steps') ?? 'profile,back';
+    return steps === 'all' || steps.split(',').includes(step);
   }
 
   function bindSelector(select) {
@@ -50,7 +55,7 @@
   // Serpentine Floyd–Steinberg. Choose the grid pitch from the image's mean
   // brightness so the lit cells can be occupied by the Field's existing dots.
   function stipple(img, n) {
-    const ratio = img.naturalWidth / img.naturalHeight;
+    const ratio = (img.naturalWidth || img.width) / (img.naturalHeight || img.height);
     if (!Number.isFinite(ratio) || ratio < 0.08 || ratio > 12) return null;
     const surface = document.createElement('canvas'),
       ctx = surface.getContext('2d', { willReadFrequently: true });
@@ -187,7 +192,10 @@
     const pattern = stipple(image, src.length);
     if (!pattern) return null;
     const data = matchParticles(src, pattern, width, height, origin);
-    const print = contain(width * 0.9, height * 0.82, pattern.ratio, width / 2, height / 2);
+    const print =
+      image === overlay
+        ? contain(width, height, pattern.ratio, width / 2, height / 2)
+        : contain(width * 0.9, height * 0.82, pattern.ratio, width / 2, height / 2);
     // A wall can reflow as neighbouring works finish loading. Measure
     // again when the print begins to settle, just before it moves.
     const destination = () => {
@@ -206,7 +214,7 @@
       const gather = smooth(0, 0.14, time);
       const reveal = smooth(0.595, 0.785, time);
       const settle = smooth(0.79, 0.99, time);
-      if (settle > 0 && end === print) end = destination();
+      if (settle > 0 && end === print && image !== overlay) end = destination();
       const mix = (a, b) => a + (b - a) * settle;
       const w = mix(print.w, end.w),
         h = mix(print.h, end.h);
@@ -323,7 +331,7 @@
     return lights;
   }
 
-  function bokeh(overlay, origin, dots, width, height) {
+  function bokeh(overlay, origin, dots, width, height, graphLights) {
     const sprites = new Map();
     function sprite(color) {
       if (!sprites.has(color)) sprites.set(color, aperture(color));
@@ -338,7 +346,7 @@
       const depth = 0.5 + 0.5 * Math.sin(p.x * 0.13 + p.y * 0.73);
       sources.push({ x: p.x, y: p.y, color: '#adc9e8', size: scale * (0.018 + 0.058 * depth), alpha: 0.14 });
     }
-    const neighbours = window.ADAI_GRAPH_FIELD?.inPlaceVisibleNeighbors || [];
+    const neighbours = graphLights ? [] : window.ADAI_GRAPH_FIELD?.inPlaceVisibleNeighbors || [];
     const exposure = Math.min(1, Math.sqrt(14 / Math.max(1, neighbours.length)));
     for (const { item, point } of neighbours) {
       const color = /^#[0-9a-f]{6}$/i.test(item.edgeColor) ? item.edgeColor : '#7eb8da';
@@ -352,9 +360,10 @@
     // Reuse pixel samples until a visible image or its crop actually changes.
     const cache = new WeakMap();
     const decoded = new WeakMap();
-    let targets = [],
+    let targets = graphLights?.sort((a, b) => order(a) - order(b)) || [],
       measured = -1;
     function measure() {
+      if (graphLights) return;
       const lights = [];
       for (const image of overlay.querySelectorAll('.ev-hero img, .ev-works img, .ag-preview img')) {
         const box = visibleArt(image, width, height);
@@ -493,6 +502,10 @@
       frames.push(frame);
       if (frames.length === (width < 640 ? 3 : 6)) break;
     }
+    return shelfRow(overlay, width, height, frames);
+  }
+
+  function shelfRow(overlay, width, height, frames) {
     frames.sort((a, b) => (Math.abs(a.top - b.top) < 8 ? a.left - b.left : a.top - b.top));
     const count = frames.length;
     const controls = document.querySelector('#adai-study[open]:not([hidden])')?.getBoundingClientRect();
@@ -527,6 +540,15 @@
         const left = available / 2 + (i - (count - 1) / 2) * cell - sw / 2;
         const top = height + (baseline - height - sh - 10) * lift;
         const move = smooth(0.56 + delay * 0.5, 0.94, t);
+        if (f.label) {
+          ctx.fillStyle = '#e8e6e1';
+          ctx.font = '12px monospace';
+          ctx.textAlign = 'center';
+          ctx.globalAlpha = lift * (1 - settle);
+          const limit = Math.max(3, Math.floor(cell / 8) - 1);
+          const label = f.label.length > limit ? f.label.slice(0, limit - 1) + '…' : f.label;
+          ctx.fillText(label, left + sw / 2, top + sh + 30);
+        }
         ctx.globalAlpha = (1 - smooth(0.92, 1, t)) * (1 - move * (1 - f.opacity));
         ctx.drawImage(
           f.image,
@@ -554,15 +576,210 @@
     };
   }
 
+  // The graph is drawn on a transparent canvas every frame. Capture its
+  // neighbourhood after the camera lands, or just before reset clears it.
+  function graphRenderer(effect, target, origin, dots, width, height) {
+    if (effect === 'margin' || effect === 'aperture')
+      return pageMotion(target, effect, origin, width, height);
+    if (effect === 'dither') return dither(target, origin, dots, width, height, target);
+    if (effect === 'point') {
+      target.style.transformOrigin = 'center';
+      return (_, t) => {
+        const s = smooth(0, 1, t);
+        const x = (origin.x - width / 2) * (1 - s);
+        const y = (origin.y - height / 2) * (1 - s);
+        target.style.transform = `translate(${x}px, ${y}px) scale(${0.01 + 0.99 * s})`;
+        target.style.opacity = String(smooth(0, 0.14, t));
+      };
+    }
+    const nodes = (window.ADAI_GRAPH_FIELD?.inPlaceVisibleNeighbors || []).filter(
+      ({ point }) => point.x > 0 && point.x < width && point.y > 0 && point.y < height
+    );
+    const center = {
+      point: focusOrigin(),
+      item: { id: window.ADAI_GRAPH_FIELD.focusedId, edgeColor: '#d5eaff' },
+    };
+    if (effect === 'bokeh') {
+      const lights = [center, ...nodes].map(({ point, item }) => ({
+        x: point.x,
+        y: point.y,
+        color: /^#[0-9a-f]{6}$/i.test(item.edgeColor) ? item.edgeColor : '#7eb8da',
+        size: Math.min(width, height) * 0.12,
+        alpha: 0.64,
+      }));
+      return bokeh(target, origin, dots, width, height, lights);
+    }
+    // Build clean sprites from the graph cache. Enlarging a patch of the
+    // rendered graph would also enlarge crossing edges and adjacent labels.
+    const frames = (nodes.length ? nodes : [center])
+      .map(({ point, item }) => ({ point, item, thumb: window.ADAI_GRAPH_FIELD.thumbnailForNode?.(item.id) }))
+      .sort((a, b) => Number(!!b.thumb) - Number(!!a.thumb))
+      .slice(0, width < 640 ? 3 : 6)
+      .map(({ point, item, thumb }) => {
+        const image = document.createElement('canvas');
+        image.width = image.height = 256;
+        const ctx = image.getContext('2d');
+        ctx.strokeStyle = ctx.fillStyle = item.edgeColor || '#d5eaff';
+        ctx.lineWidth = 6;
+        ctx.beginPath();
+        ctx.arc(128, 128, 121, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.arc(128, 128, thumb ? 108 : 56, 0, Math.PI * 2);
+        if (thumb) {
+          ctx.clip();
+          const side = Math.min(thumb.naturalWidth, thumb.naturalHeight);
+          ctx.drawImage(
+            thumb,
+            (thumb.naturalWidth - side) / 2,
+            (thumb.naturalHeight - side) / 2,
+            side,
+            side,
+            20,
+            20,
+            216,
+            216
+          );
+        } else {
+          ctx.globalAlpha = 0.32;
+          ctx.fill();
+          ctx.globalAlpha = 1;
+          ctx.fillStyle = '#fff';
+          ctx.beginPath();
+          ctx.arc(128, 128, 22, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        const radius = Math.max(3, Math.min(13, point.radius || 10));
+        const r = thumb ? Math.max(8, radius * 1.8) + 3 : radius * 1.55;
+        return {
+          image,
+          crop: [0, 0, 256, 256],
+          left: point.x - r,
+          top: point.y - r,
+          w: 2 * r,
+          h: 2 * r,
+          opacity: 1,
+          label: item.name || window.ADAI_GRAPH_FIELD.brandPointForNode(item.id)?.name,
+        };
+      });
+    return shelfRow(target, width, height, frames);
+  }
+
+  let cancelGraph;
+  function graphMotion(nodeId, returning = false) {
+    cancelGraph?.();
+    const motion = window.matchMedia('(prefers-reduced-motion: reduce)');
+    if (
+      !nodeId ||
+      !enabled(returning ? 'home' : 'graph') ||
+      motion.matches ||
+      document.hidden ||
+      document.body.classList.contains('ev-locked')
+    )
+      return false;
+    const graph = document.getElementById('graph-canvas');
+    const stage = document.getElementById('mopey-stage');
+    const point = window.ADAI_GRAPH_FIELD?.brandPointForNode(nodeId);
+    const camera = window.ADAI_FIELD_STUDY?.getTransform();
+    if (!graph || !stage || !point || !camera) return false;
+    const effect = currentMode();
+    const width = innerWidth,
+      height = innerHeight;
+    const scale = Math.min(2, devicePixelRatio || 1);
+    const length = duration[effect] * (returning ? 0.7 : 1);
+    const layer = document.createElement('div');
+    layer.id = 'adai-graph-motion';
+    layer.dataset.motion = effect;
+    layer.setAttribute('aria-hidden', 'true');
+    const controller = new AbortController();
+    const { signal } = controller;
+    let frame, timer;
+    function finish() {
+      if (signal.aborted) return;
+      controller.abort();
+      cancelAnimationFrame(frame);
+      clearTimeout(timer);
+      layer.remove();
+      cancelGraph = null;
+    }
+    function surface() {
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.round(width * scale);
+      canvas.height = Math.round(height * scale);
+      layer.appendChild(canvas);
+      const ctx = canvas.getContext('2d');
+      ctx.scale(scale, scale);
+      return ctx;
+    }
+    try {
+      const base = surface();
+      const rect = stage.getBoundingClientRect();
+      for (const canvas of stage.querySelectorAll('canvas')) {
+        const box = returning ? rect : canvas.getBoundingClientRect();
+        base.drawImage(canvas, box.left, box.top, box.width, box.height);
+      }
+      if (returning) Object.assign(camera, { scale: 1, x: 0, y: 0 });
+      const origin = {
+        x: camera.left + (point.x * camera.scale + camera.x) * camera.screenScale,
+        y: camera.top + (point.y * camera.scale + camera.y) * camera.screenScale,
+      };
+      const target = surface();
+      target.canvas.style.background = 'var(--field-bg)';
+      target.canvas.style.opacity = '0';
+      const ctx = surface();
+      document.body.appendChild(layer);
+      cancelGraph = finish;
+      for (const type of ['resize', 'pagehide', 'wheel', 'pointerdown', 'adai:entity-view']) {
+        window.addEventListener(type, finish, { signal, passive: true, capture: true });
+      }
+      motion.addEventListener('change', finish, { signal });
+      document.addEventListener('visibilitychange', finish, { signal });
+      timer = setTimeout(finish, length + 500);
+      function start() {
+        try {
+          target.drawImage(graph, 0, 0, width, height);
+          target.canvas.style.opacity = '1';
+          const dots =
+            effect === 'dither' || effect === 'bokeh'
+              ? projectDots(width, height, camera, window.__adaiDotRegistry)
+              : [];
+          const draw = graphRenderer(effect, target.canvas, origin, dots, width, height);
+          if (!draw) return finish();
+          const startTime = performance.now();
+          function paint(now) {
+            const progress = clamp((now - startTime) / length);
+            if (progress === 1) return finish();
+            ctx.clearRect(0, 0, width, height);
+            draw(ctx, returning ? 1 - progress : progress);
+            frame = requestAnimationFrame(paint);
+          }
+          paint(startTime);
+        } catch {
+          finish();
+        }
+      }
+      if (returning) start();
+      else frame = requestAnimationFrame(start);
+      return !signal.aborted;
+    } catch {
+      finish();
+      return false;
+    }
+  }
+
   function visibleWork(overlay) {
     return workFrames(overlay, innerWidth, innerHeight)[0]?.image || null;
   }
 
   function applyMode(overlay) {
-    overlay.classList.toggle('ev-margin', currentMode() === 'margin');
+    overlay.classList.toggle(
+      'ev-margin',
+      currentMode() === 'margin' && (enabled('profile') || enabled('back'))
+    );
   }
 
   function begin(overlay, origin, { effect = currentMode(), onReturn = null, target = null } = {}) {
+    if (!enabled(onReturn ? 'back' : 'profile')) return null;
     const length = duration[effect];
     const motion = window.matchMedia('(prefers-reduced-motion: reduce)');
     const field = window.ADAI_FIELD_STUDY;
@@ -744,11 +961,22 @@
   function leave(overlay, entrance, done) {
     // Reverse an in-flight transition in place. After reading, rebuild it
     // from the current DOM and the current Field camera.
-    if (entrance?.reverse(done)) return entrance;
+    if (enabled('back') && entrance?.reverse(done)) return entrance;
+    entrance?.finish();
     const exit = begin(overlay, focusOrigin(), { onReturn: done });
     if (exit) exit.reveal();
     else done();
     return exit;
   }
-  window.ADAI_PROFILE_TRANSITION = { begin, leave, replay, currentMode, applyMode, bindSelector };
+  window.ADAI_PROFILE_TRANSITION = {
+    begin,
+    leave,
+    replay,
+    currentMode,
+    applyMode,
+    bindSelector,
+    enabled,
+    focusOrigin,
+    graphMotion,
+  };
 })();

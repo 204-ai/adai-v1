@@ -3436,6 +3436,7 @@
 
     window.ADAI_GRAPH_FIELD = bundle;
     bundle.simById = new Map(bundle.sim.map(s => [s.id, s]));
+    bundle.thumbnailForNode = (id) => getImageFor(graph.byId.get(id));
     bundle.brandPointForNode = (id) => {
       const s = bundle.simById.get(id);
       if (!s) return null;
@@ -3635,7 +3636,10 @@
       apply: ({ id, profile, focus }) => {
         const ev = window.ADAI_ENTITY_VIEW;
         if (profile && id) {
-          if (ev && (!ev.isOpen || ev.currentId !== id)) ev.open(id);
+          if (ev && (!ev.isOpen || ev.currentId !== id)) {
+            const fromDot = !ev.isOpen && bundle.focusedId === id && inPlaceFocusPoint(bundle, w, h);
+            ev.open(id, { fromDot });
+          }
         } else if (ev?.isOpen) {
           ev.close();
         }
@@ -3645,7 +3649,12 @@
     }) || null;
     window.addEventListener('adai:entity-view', (e) => {
       const d = e.detail || {};
-      if (!d.open && d.reason === 'dismiss') bundle.address?.profileDismissed();
+      // Returning with Escape should consume the study's same-node profile
+      // step too. Otherwise the next Back would revisit the identical graph.
+      const state = window.history.state;
+      const sameNode = state?.profile && state.depth === 1 && state.base?.focus === state.id;
+      const returnToGraph = sameNode && (d.reason === 'escape' || d.reason === 'field');
+      if (!d.open && (d.reason === 'dismiss' || returnToGraph)) bundle.address?.profileDismissed();
       else bundle.address?.changed();
     });
 

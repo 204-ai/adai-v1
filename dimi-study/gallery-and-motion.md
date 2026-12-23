@@ -4,13 +4,24 @@ The original walk, the exhibition room and the original profile each give visito
 
 ## Quick comparison
 
-Open `/field?debug=1&seed=1058&layout=wall&transition=bokeh` or press **D** in the Field. Tap **Study controls** to collapse or expand the panel. Choose a layout and effect before entering a profile or switch while it is open. The URL keeps both choices.
+Open `/field?debug=1&seed=1058&layout=wall&transition=bokeh` or press **D** in the Field. Tap **Study controls** to collapse or expand the panel. Choose a layout and effect before entering a profile or switch while it is open. The URL keeps the layout, effect and selected directions.
+
+Under **Apply transition**, choose any combination of the four directions. The same effect plays on every checked step. Try `/field?debug=1&seed=1058&layout=catalogue&transition=shelf&steps=all` for the whole sequence, or use `steps=none` for the baseline.
+
+| In | Return |
+|---|---|
+| 1 · Field → Graph (`graph`) | Graph → Field (`home`) |
+| 2 · Graph → Profile (`profile`) | Profile → Graph (`back`) |
+
+For example, `steps=graph,back` applies the effect on the first click and when leaving the profile. Without `steps`, only `profile,back` are on. Unchecked graph directions retain the normal camera zoom. Unchecked profile directions open or close the article directly. In the study, browser Back and Escape can each take you back one stage at a time.
+
+On the first click, Shelf lifts named neighbours into position, Bokeh uses their positions and relationship colours, and Dither builds a print of the graph. Point grows the graph from the selected dot, Aperture reveals it through a circle and Margin slides it into view. The graph return plays the effect in reverse.
 
 **Replay entrance** uses the visible work without reloading the article or moving the camera. Press Escape after the replay to test the return. For a profile with no image in view, Shelf slides the article upward and Point follows the heading. On an individual artwork the gallery setting applies to the next artist.
 
 ## Current Field prototype
 
-Choose Chiara Canali for publications or Vera Molnár for artworks. The first click zooms into the local neighbourhood in 1.25 seconds. Click the central point to open the profile. Close it to return to the neighbourhood. A further Escape after the return zooms out.
+Choose Chiara Canali for publications or Vera Molnár for artworks. The default first click zooms into the local neighbourhood in 1.25 seconds. Click the central point to open the profile. Close it to return to the neighbourhood. A further Escape after the return zooms out.
 
 | Artist layout | What the visitor sees | URL option |
 |---|---|---|
@@ -21,7 +32,7 @@ Choose Chiara Canali for publications or Vera Molnár for artworks. The first cl
 
 The [layout switcher](../public/field/js-interface/artist-gallery.js) uses the existing record links. The highlighted profiles default to Full wall. The other eligible profiles default to Original.
 
-| Field effect | Into the profile | Back to the Field | What moves |
+| Field effect | Into the profile | Back to the graph | What moves |
 |---|---:|---:|---|
 | Bokeh | 2.35 s | 1.65 s | The Field softens into discs of colour arranged around visible images and type, then sharpens into the page. |
 | Dither | 3.10 s | 2.17 s | The dots assemble into a print, resolve into the image and settle into its position on the page. |
@@ -32,7 +43,7 @@ The [layout switcher](../public/field/js-interface/artist-gallery.js) uses the e
 
 Try `/field?debug=1&seed=1058&transition=shelf&layout=wall` or `/field?seed=1058&transition=dither&layout=carousel`. Switch layouts or advance a slide before leaving. The [return animation](../public/field/js-interface/profile-transition.js) starts with the visible page. Closing mid-animation reverses from that frame. Close, Escape, the Field links and browser Back within the Field can all trigger the return. Browser history determines whether Back restores a neighbourhood or the full Field.
 
-Reduced motion skips the profile effects. Dither also exits immediately without a usable image in view. Standalone article links open outside the Field and have no underlying camera to restore.
+Reduced motion skips the selected effects at both stages. Dither also exits immediately without a usable image in view. Standalone article links open outside the Field and have no underlying camera to restore.
 
 ## Earlier interactive studies
 

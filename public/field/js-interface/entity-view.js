@@ -487,7 +487,7 @@
       const id = getCurrentFocusedId();
       if (id) {
         e.preventDefault();
-        open(id);
+        open(id, { fromDot: window.ADAI_PROFILE_TRANSITION?.focusOrigin() });
       }
     }
   });

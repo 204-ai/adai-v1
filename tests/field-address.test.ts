@@ -484,3 +484,29 @@ it("superseding the initial navigation: cancelLanding drops the awaited address 
   assert.equal(r.url, MAPAN);
   assert.equal(r.length, 4, "a step after the restored entry");
 });
+
+it("transition study keeps the same artist's graph and profile one Back apart", () => {
+  for (const query of ["?debug=1", "?steps=all"]) {
+    const h = harness("/field" + query);
+    const id = "practitioner:william mapan";
+    h.set(id);
+    h.set(id, id);
+    assert.equal(h.length, 3);
+    h.back();
+    assert.equal(h.url, MAPAN + query);
+    assert.deepEqual(h.screen, { focusId: id, profileId: null });
+    h.back();
+    assert.equal(h.url, "/field" + query);
+    h.forward();
+    h.forward();
+    assert.equal(h.screen.profileId, id);
+    h.screen.profileId = null;
+    h.addr.profileDismissed();
+    h.flush();
+    assert.equal(h.screen.focusId, id);
+    assert.equal(h.screen.profileId, null);
+    h.back();
+    assert.equal(h.url, "/field" + query);
+    assert.equal(h.length, 3);
+  }
+});

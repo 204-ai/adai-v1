@@ -10,7 +10,8 @@
  *
  * Whenever that changes, the address follows with a history step (pushState);
  * when it does not (the same node re-focused, its profile opened over it) the
- * entry's state is updated in place and no duplicate step is added.
+ * entry's state is updated in place. The transition study keeps the focused
+ * graph and its profile as two stops so Back can test each return separately.
  *
  * Profiles chain: opening one, then another from its links, are steps; each
  * profile entry remembers the field address the chain started from (`base`)
@@ -136,7 +137,10 @@
           return;
         }
       }
-      if (url === cur) {
+      const params = new URLSearchParams(win.location.search);
+      const separateProfile = (params.has('steps') || params.get('debug') === '1') &&
+        ours && !prevState.profile && want.profile && want.id === prevState.focus;
+      if (url === cur && !separateProfile) {
         if (!ours || !same(prevState, want)) {
           win.history.replaceState(entry(want, prevState, cur, false), '', url);
         }

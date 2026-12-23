@@ -17,9 +17,9 @@
   <!-- Self-hosted Google Fonts (latin + latin-ext, font-display:swap) — no
        third-party round-trip to fonts.googleapis.com / fonts.gstatic.com. -->
   <link rel="stylesheet" href="/field-static/css/fonts.css?v=20260530a">
-  <link rel="stylesheet" href="/field-static/style.css?v=20261222i">
+  <link rel="stylesheet" href="/field-static/style.css?v=20261222j">
   <link rel="stylesheet" href="/field-static/style-archivist.css?v=20260610a">
-  <link rel="stylesheet" href="/field-static/css/entity-view.css?v=20261222i">
+  <link rel="stylesheet" href="/field-static/css/entity-view.css?v=20261222j">
   <link rel="stylesheet" href="/field-static/css/artist-gallery.css?v=20261222e">
   <link rel="stylesheet" href="/field-static/css/activity.css?v=20261023a">
 </head>
@@ -69,7 +69,7 @@
       <button data-gallery-option="carousel">Carousel</button>
       <button data-gallery-option="catalogue">Catalogue</button>
     </fieldset>
-    <fieldset>
+    <fieldset class="study-effects">
       <legend>Transition</legend>
       <button data-effect="dither">Dither</button>
       <button data-effect="bokeh">Bokeh</button>
@@ -77,6 +77,13 @@
       <button data-effect="margin">Margin</button>
       <button data-effect="aperture">Aperture</button>
       <button data-effect="shelf">Shelf</button>
+    </fieldset>
+    <fieldset class="study-steps">
+      <legend>Apply transition</legend>
+      <button data-step="graph">Field → Graph</button>
+      <button data-step="home">Graph → Field</button>
+      <button data-step="profile">Graph → Profile</button>
+      <button data-step="back">Profile → Graph</button>
     </fieldset>
     <button class="study-replay" hidden>↻ Replay entrance</button>
     <output aria-live="polite"></output>
@@ -90,16 +97,16 @@
   <script defer src="/field-static/js-interface/graph-loader.js?v=20260611a"></script>
   <script defer src="/field-static/js-interface/edge-type-colors.js?v=20261024r"></script>
   <script defer src="/field-static/sketch-brand.js?v=20260609a"></script>
-  <script defer src="/field-static/js-interface/field-address.js?v=20261023b"></script>
-  <script defer src="/field-static/js-interface/graph-field.js?v=20261222i"></script>
-  <script defer src="/field-static/js-interface/profile-transition.js?v=20261222i"></script>
+  <script defer src="/field-static/js-interface/field-address.js?v=20261222j"></script>
+  <script defer src="/field-static/js-interface/graph-field.js?v=20261222j"></script>
+  <script defer src="/field-static/js-interface/profile-transition.js?v=20261222j"></script>
   <script defer src="/field-static/js-interface/artist-gallery.js?v=20261222e"></script>
-  <script defer src="/field-static/js-interface/entity-view.js?v=20261222i"></script>
-  <script defer src="/field-static/js-interface/study-debug.js?v=20261222i"></script>
+  <script defer src="/field-static/js-interface/entity-view.js?v=20261222j"></script>
+  <script defer src="/field-static/js-interface/study-debug.js?v=20261222j"></script>
   <script defer src="/field-static/js-interface/chat-narrator.js?v=20261013a"></script>
   <script defer src="/field-static/js-interface/search-palette.js?v=20260513a"></script>
   <script defer src="/field-static/js-interface/archivist-chat.js?v=20261013a"></script>
   <script defer src="/field-static/js-interface/activity.js?v=20261023c"></script>
-  <script defer src="/field-static/field.js?v=20261008a"></script>
+  <script defer src="/field-static/field.js?v=20261222j"></script>
 </body>
 </html>

@@ -8,7 +8,10 @@
   const transition = window.ADAI_PROFILE_TRANSITION;
   const view = window.ADAI_ENTITY_VIEW;
   const read = () => new URLSearchParams(location.search);
+  const steps = [...panel.querySelectorAll('[data-step]')];
+  const choices = new Map();
   function set(key, value) {
+    choices.set(key, value);
     const url = new URL(location.href);
     if (value) url.searchParams.set(key, value);
     else url.searchParams.delete(key);
@@ -28,11 +31,18 @@
       button.setAttribute('aria-pressed', String(button.dataset.effect === effect));
       button.disabled = motion.matches;
     }
+    for (const button of steps) {
+      button.setAttribute('aria-pressed', String(transition.enabled(button.dataset.step)));
+      button.disabled = motion.matches;
+    }
     const ready = view.isOpen && document.querySelector('#entity-view .ev-article[data-node-id]');
-    replay.hidden = !ready || motion.matches;
+    replay.hidden = !ready || motion.matches || !transition.enabled('profile');
     let message = '';
     if (motion.matches) message = 'Reduced motion is on';
-    else if (!view.isOpen) message = 'Choose a point, then open its profile.';
+    else if (!view.isOpen)
+      message = document.body.classList.contains('field-graph-focused')
+        ? 'Graph · Open the centre or Esc to Field.'
+        : 'Field · Choose a point to see its graph.';
     else if (!ready) message = 'Opening profile…';
     else if (!active) message = 'Layout applies to the next artist.';
     note.textContent = message;
@@ -67,7 +77,7 @@
   panel.addEventListener('click', (event) => {
     const button = event.target.closest('button');
     if (!button || button.disabled) return;
-    const { galleryOption, effect } = button.dataset;
+    const { galleryOption, effect, step } = button.dataset;
     if (galleryOption) {
       // Use the real gallery toolbar so the selected work survives a switch.
       const native =
@@ -81,6 +91,16 @@
       view.updateEffect();
       const select = document.querySelector('#adai-breadcrumb .adai-transition');
       if (select) select.value = effect;
+    } else if (step) {
+      const selected = steps.filter((b) => {
+        const active = b.getAttribute('aria-pressed') === 'true';
+        return b === button ? !active : active;
+      });
+      set(
+        'steps',
+        selected.length === steps.length ? 'all' : selected.map((b) => b.dataset.step).join(',') || 'none'
+      );
+      if (step === 'profile' || step === 'back') view.updateEffect();
     } else if (button === replay) {
       sync();
       if (!view.replay()) {
@@ -92,13 +112,35 @@
     sync();
   });
   document.addEventListener('change', (event) => {
-    if (event.target.matches('.adai-transition')) sync();
+    if (event.target.matches('.adai-transition')) {
+      choices.set('transition', event.target.value);
+      sync();
+    }
   });
   document.addEventListener('click', (event) => {
-    if (event.target.closest('.ag-tools [data-layout]')) sync();
+    const layout = event.target.closest('.ag-tools [data-layout]');
+    if (layout) {
+      choices.set('layout', layout.dataset.layout);
+      sync();
+    }
   });
   window.addEventListener('adai:entity-ready', sync);
   window.addEventListener('adai:entity-view', sync);
+  new MutationObserver(sync).observe(document.body, { attributes: true, attributeFilter: ['class'] });
+  // Back navigates the Field. Keep edits made at a later step of this comparison.
+  window.addEventListener(
+    'popstate',
+    () => {
+      if (!choices.size) return;
+      const url = new URL(location.href);
+      for (const [key, value] of choices) {
+        if (value) url.searchParams.set(key, value);
+        else url.searchParams.delete(key);
+      }
+      history.replaceState(history.state, '', url);
+    },
+    { capture: true }
+  );
   window.addEventListener('popstate', () => {
     if (panel.hidden) panel.open = true;
     panel.hidden = read().get('debug') !== '1';

@@ -5,7 +5,7 @@ import vm from "node:vm";
 
 const src = readFileSync(new URL("../public/field/js-interface/profile-transition.js", import.meta.url), "utf8");
 
-function field({ reduced = false, missing = false, blocked = false, mode = "dither" } = {}) {
+function field({ reduced = false, missing = false, blocked = false, mode = "dither", steps = "" } = {}) {
   let frame: ((ms: number) => void) | undefined;
   let attached = false;
   const cells: number[][] = [], images: number[][] = [];
@@ -44,7 +44,7 @@ function field({ reduced = false, missing = false, blocked = false, mode = "dith
     querySelectorAll: (selector: string) => !missing && selector.includes("img") ? [image] : [],
   });
   const window = Object.assign(new EventTarget(), {
-    location: { search: "?transition=" + mode },
+    location: { search: "?transition=" + mode + (steps ? "&steps=" + steps : "") },
     matchMedia: () => Object.assign(new EventTarget(), { matches: reduced }),
     ADAI_FIELD_STUDY: { getTransform: () => ({ left: 10, top: 20, x: 5, y: 6, scale: 2, screenScale: 1 }) },
     __adaiDotRegistry: Array.from({ length: 64 }, (_, x) => ({ x, y: 10, radius: 1 })),
@@ -281,4 +281,37 @@ it("uses the page for a text-only shelf and falls back safely on unknown modes",
   assert.equal(f.overlay.style.transform, "");
   f.window.location.search = "?transition=constructor";
   assert.equal(f.api.currentMode(), "dither");
+});
+
+it("gates the four study directions independently, including a return without an entrance", async () => {
+  const keys = ["graph", "profile", "back", "home"];
+  for (let mask = 0; mask < 16; mask++) {
+    const selected = keys.filter((_, i) => mask & (1 << i));
+    const steps = mask === 15 ? "all" : selected.join(",") || "none";
+    const f = field({ mode: "aperture", steps });
+    assert.deepEqual(keys.filter(f.api.enabled), selected);
+    assert.equal(Boolean(f.entrance), selected.includes("profile"));
+    await f.entrance?.reveal();
+    f.paint(900);
+    let closed = 0;
+    f.api.leave(f.overlay, f.entrance, () => closed++);
+    assert.equal(closed, selected.includes("back") ? 0 : 1);
+    f.paint(1000);
+    assert.equal(closed, 1);
+    assert.equal(f.overlay.style.clipPath, "");
+  }
+});
+
+it("keeps the original profile-only default and skips reversal when Back is off", async () => {
+  const legacy = field();
+  assert.deepEqual(["graph", "profile", "back", "home"].filter(legacy.api.enabled), ["profile", "back"]);
+  legacy.entrance.finish();
+  const f = field({ mode: "point", steps: "profile" });
+  await f.entrance.reveal();
+  f.paint(300);
+  let closed = 0;
+  f.api.leave(f.overlay, f.entrance, () => closed++);
+  assert.equal(closed, 1);
+  assert.equal(f.attached(), false);
+  assert.equal(f.paint(900).images.length, 0);
 });
