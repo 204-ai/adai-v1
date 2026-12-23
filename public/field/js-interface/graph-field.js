@@ -3243,6 +3243,13 @@
 
     const focusRadius = clamp(focusPoint.radius, 4, 18);
     const visibleNeighbors = refreshInPlaceAnchors(graph, bundle, width, height, focusPoint);
+    // Another graph style (graph-styles/engine.js) may draw this frame. It
+    // returns how much of the Field drawing below still shows.
+    focusAlpha *= window.ADAI_GRAPH_STYLE?.draw({
+      ctx, bundle, graph, width, height, focusPoint, focusAlpha, filterMatch, field: visibleNeighbors,
+      getImageFor, drawCircleImage, drawCentralFocusGlow, colorForNode, isContested,
+    }) ?? 1;
+    if (!focusAlpha) return;
 
     ctx.save();
     ctx.lineCap = 'round';
@@ -3398,6 +3405,8 @@
       const dy = focusPoint.y - y;
       if (dx * dx + dy * dy <= fr * fr) return { id: bundle.focusedId, role: 'focus' };
     }
+    const styled = window.ADAI_GRAPH_STYLE?.hit(x, y);
+    if (styled !== undefined) return styled;
 
     let best = null;
     let bestD2 = CFG.CLICK_TOLERANCE * CFG.CLICK_TOLERANCE;
