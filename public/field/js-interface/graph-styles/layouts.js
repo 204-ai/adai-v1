@@ -249,6 +249,8 @@
   // ---- Rings: one orbit per relationship ------------------------------------
 
   function rings({ items, room, focus, title, compact }) {
+    // A centre with no neighbour on screen has no orbit to plan.
+    if (!items.length) return { nodes: [], guides: [] };
     const edge = compact ? 14 : 26;
     const wide = Math.min(room.l, room.r) - edge, high = Math.min(room.t, room.b) - edge;
     // On a low screen the orbits keep growing sideways. Where one no longer

@@ -80,6 +80,15 @@ for (const name of NAMES) {
   }
 }
 
+it("arranges nothing around a centre that has no neighbour on screen", () => {
+  for (const name of NAMES) {
+    for (const phone of [false, true]) {
+      const { nodes, guides } = run(name, [], phone);
+      assert.equal(nodes.length + guides.length, 0, `${name}${phone ? " on a phone" : ""}`);
+    }
+  }
+});
+
 it("gives the same arrangement every time", () => {
   for (const name of NAMES) {
     const items = neighbours(40), links = [[0, 5], [5, 9], [2, 30]];
