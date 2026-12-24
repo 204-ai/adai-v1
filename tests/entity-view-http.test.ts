@@ -74,3 +74,23 @@ it("entity view: page, overlay JSON, record, wrong-type redirect", async () => {
     server.close();
   }
 });
+
+it("keeps authored publication covers distinct from artworks and preserves text-only titles", async () => {
+  const { renderEntityView } = await import("../src/entity/view.js");
+  const db = initDb(":memory:");
+  const author = { id: "practitioner:author", type: "practitioner", name: "Author", slug: "author", metadata: null };
+  const ins = db.prepare("INSERT INTO nodes (id, type, name, slug, metadata, updated_by) VALUES (?, ?, ?, ?, ?, 't')");
+  ins.run(author.id, author.type, author.name, author.slug, null);
+  for (const [slug, image] of [["book", "https://cdn.test/book.jpg"], ["text", ""], ["unrelated", "https://cdn.test/other.jpg"]]) {
+    ins.run("publication:" + slug, "publication", slug, slug, JSON.stringify({ cdn_image_url: image }));
+    if (slug === "unrelated") continue;
+    db.prepare("INSERT INTO edges (id, source_id, target_id, edge_type, created_by, valid_from) VALUES (?, ?, ?, 'CREATED_BY', 't', '2026-01-01')").run(slug, "publication:" + slug, author.id);
+  }
+  const { article, image } = renderEntityView(db, author, { contributorId: null, curator: false });
+  assert.equal(image, null);
+  const template = article.match(/<template class="ev-publications">([\s\S]*?)<\/template>/)?.[1] ?? "";
+  assert.match(template, /https:\/\/cdn.test\/book.jpg/);
+  assert.match(template, /href="\/publication\/text"/);
+  assert.doesNotMatch(template, /unrelated/);
+  assert.match(article, /data-group="CREATED_BY:in"/);
+});

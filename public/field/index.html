@@ -17,10 +17,12 @@
   <!-- Self-hosted Google Fonts (latin + latin-ext, font-display:swap) — no
        third-party round-trip to fonts.googleapis.com / fonts.gstatic.com. -->
   <link rel="stylesheet" href="/field-static/css/fonts.css?v=20260530a">
-  <link rel="stylesheet" href="/field-static/style.css?v=20260708a">
-  <link rel="stylesheet" href="/field-static/style-archivist.css?v=20260610a">
-  <link rel="stylesheet" href="/field-static/css/entity-view.css?v=20261105a">
+  <link rel="stylesheet" href="/field-static/style.css?v=20261223b">
+  <link rel="stylesheet" href="/field-static/style-archivist.css?v=20261223a">
+  <link rel="stylesheet" href="/field-static/css/entity-view.css?v=20261222j">
+  <link rel="stylesheet" href="/field-static/css/artist-gallery.css?v=20261223b">
   <link rel="stylesheet" href="/field-static/css/activity.css?v=20261023a">
+  <link rel="stylesheet" href="/field-static/css/study-picker.css?v=20261223k">
 </head>
 <body>
   <div id="mopey"></div>
@@ -58,6 +60,32 @@
 
   </div>
 
+  <details id="adai-study" hidden>
+    <summary>Study<span class="study-word"> controls</span> <kbd>D</kbd> <span class="study-rate" aria-hidden="true"></span></summary>
+    <button class="study-hide" aria-label="Hide study controls" title="Hide controls (D)">×</button>
+    <p class="study-meter" title="Frames over the last two seconds, and the display they are for"><span></span><span></span></p>
+    <fieldset class="study-picker" data-picker="gallery"></fieldset>
+    <fieldset class="study-picker" data-picker="graph" hidden></fieldset>
+    <fieldset class="study-effects">
+      <legend>Set all transitions</legend>
+      <button data-effect="dither">Dither</button>
+      <button data-effect="bokeh">Bokeh</button>
+      <button data-effect="point">Point</button>
+      <button data-effect="margin">Margin</button>
+      <button data-effect="aperture">Aperture</button>
+      <button data-effect="shelf">Shelf</button>
+    </fieldset>
+    <fieldset class="study-steps">
+      <legend>By direction</legend>
+      <label>Field → Graph<select data-step="graph"></select></label>
+      <label>Graph → Field<select data-step="home"></select></label>
+      <label>Graph → Profile<select data-step="profile"></select></label>
+      <label>Profile → Graph<select data-step="back"></select></label>
+    </fieldset>
+    <button class="study-replay" hidden>↻ Replay entrance</button>
+    <output aria-live="polite"></output>
+  </details>
+
   <!-- All deferred: they execute in document order after the vendor libs above
        (which they depend on for p5/d3), once the DOM is parsed. graph-loader is
        self-contained and kicks off the streaming graph fetch as soon as it runs. -->
@@ -67,13 +95,24 @@
   <script defer src="/field-static/js-interface/edge-type-colors.js?v=20261024r"></script>
   <script defer src="/field-static/sketch-brand.js?v=20260609a"></script>
   <script defer src="/field-static/js-interface/embed.js?v=20261105a"></script>
-  <script defer src="/field-static/js-interface/field-address.js?v=20261023b"></script>
-  <script defer src="/field-static/js-interface/graph-field.js?v=20261105a"></script>
-  <script defer src="/field-static/js-interface/entity-view.js?v=20261105a"></script>
+  <script defer src="/field-static/js-interface/field-address.js?v=20261222j"></script>
+  <script defer src="/field-static/js-interface/graph-styles/layouts.js?v=20261224a"></script>
+  <script defer src="/field-static/js-interface/graph-styles/engine.js?v=20261223c"></script>
+  <script defer src="/field-static/js-interface/graph-field.js?v=20261223g"></script>
+  <script defer src="/field-static/js-interface/profile-transition.js?v=20261223b"></script>
+  <script defer src="/field-static/js-interface/galleries/formations.js?v=20261223b"></script>
+  <script defer src="/field-static/js-interface/galleries/geometry.js?v=20261223b"></script>
+  <script defer src="/field-static/js-interface/galleries/morph.js?v=20261223b"></script>
+  <script defer src="/field-static/js-interface/artist-gallery.js?v=20261223b"></script>
+  <script defer src="/field-static/js-interface/entity-view.js?v=20261222j"></script>
+  <script defer src="/field-static/js-interface/spatial-galleries.js?v=20261223a"></script>
+  <script defer src="/field-static/js-interface/study-picker.js?v=20261223a"></script>
+  <script defer src="/field-static/js-interface/study-debug.js?v=20261223c"></script>
+  <script defer src="/field-static/js-interface/study-panel.js?v=20261223a"></script>
   <script defer src="/field-static/js-interface/chat-narrator.js?v=20261013a"></script>
   <script defer src="/field-static/js-interface/search-palette.js?v=20260513a"></script>
   <script defer src="/field-static/js-interface/archivist-chat.js?v=20261013a"></script>
   <script defer src="/field-static/js-interface/activity.js?v=20261023c"></script>
-  <script defer src="/field-static/field.js?v=20261008a"></script>
+  <script defer src="/field-static/field.js?v=20261223e"></script>
 </body>
 </html>

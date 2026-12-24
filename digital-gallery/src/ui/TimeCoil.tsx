@@ -3,6 +3,7 @@ import { gesture, startPaused } from '../lib/gesture.ts'
 import { NEXT_VIEW, TITLE, workLabel } from '../lib/copy.ts'
 import { MODE_KEY, keyAction, type Action } from '../lib/keys.ts'
 import { layout, nextMode, type Mode } from '../lib/layout.ts'
+import { readHello, readView, type Host } from '../lib/embed.ts'
 import type { Manifest, ManifestWork } from '../lib/manifest.ts'
 import { CoilOrder } from '../lib/order.ts'
 import type { Settings } from '../lib/params.ts'
@@ -65,7 +66,10 @@ export function TimeCoil({ manifest, settings }: { manifest: Manifest; settings:
   const browsingNow = useRef(false)
   const indexOf = useMemo(() => new Map(manifest.works.map((w, i) => [w.id, i])), [manifest])
   const L = useMemo(() => layout(view.W, view.H), [view])
-  const act = useRef<(a: Action) => void>(() => undefined)
+  // the page framing this one, once it has said hello (lib/embed.ts)
+  const [host, setHost] = useState<Host | null>(null)
+  const act = useRef<(a: Action, view?: Mode) => void>(() => undefined)
+  const hand = useRef<(key: string) => void>(() => undefined)
   const stroke = useRef<{ x: number; y: number; t: number } | null>(null)
   const suppressClick = useRef(false)
 
@@ -97,8 +101,28 @@ export function TimeCoil({ manifest, settings }: { manifest: Manifest; settings:
     return () => s.dispose()
   }, [order, settings, works, paused0])
 
+  hand.current = (key) => {
+    if (host?.keys.includes(key)) window.parent.postMessage({ adai: 'embed-key', key }, host.origin)
+  }
+  useEffect(() => {
+    if (window.parent === window) return
+    const onMessage = (e: MessageEvent) => {
+      if (e.source !== window.parent) return
+      const hello = readHello(e.data, e.origin)
+      if (hello) return setHost(hello)
+      const view = host?.origin === e.origin && readView(e.data, host)
+      if (view) act.current('mode', view)
+    }
+    window.addEventListener('message', onMessage)
+    return () => window.removeEventListener('message', onMessage)
+  }, [host])
+  const onStage = state.current?.slug
+  useEffect(() => {
+    if (host) window.parent.postMessage({ adai: 'embed-view', view: mode, work: onStage }, host.origin)
+  }, [host, mode, onStage])
+
   // keys and the window losing focus
-  act.current = (action: Action) => {
+  act.current = (action: Action, view?: Mode) => {
     const s = stepper.current
     if (!s) return
     setTouched(true)
@@ -106,10 +130,11 @@ export function TimeCoil({ manifest, settings }: { manifest: Manifest; settings:
     else if (action === 'next') s.advance()
     else if (action === 'prev') s.back()
     else if (action === 'fullscreen') void (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen()).catch(() => undefined)
-    else if (action === 'mode') (s.setHeld(false), setOpen(null), setFull(null), setDiving(false), setMode(nextMode))
+    else if (action === 'mode') (s.setHeld(false), setOpen(null), setFull(null), setDiving(false), setMode((m) => view ?? nextMode(m, host?.views)))
     else if (action === 'credit') setCredit((c) => !c)
     // escape steps back one layer at a time: the full-screen picture, then the open work
     else if (action === 'close' && full) setFull(null)
+    else if (action === 'close' && host && !open && !credit) hand.current('Escape')
     else if (action === 'close') (setCredit(false), s.setHeld(browsingNow.current || diving), setOpen(null))
     else if (action === 'warp' && mode === 'vortex' && turnOrder.length > 1) {
       const to = turnOrder[wormholeExit(state.pos, turnOrder.length, Math.random())]!
@@ -128,7 +153,7 @@ export function TimeCoil({ manifest, settings }: { manifest: Manifest; settings:
       const t = e.target as HTMLElement | null
       if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return
       const action = keyAction(e.key)
-      if (!action) return
+      if (!action) return hand.current(e.key.length === 1 ? e.key.toLowerCase() : e.key)
       e.preventDefault()
       act.current(action)
     }
@@ -283,7 +308,7 @@ export function TimeCoil({ manifest, settings }: { manifest: Manifest; settings:
         <img ref={b} crossOrigin="anonymous" alt={title} draggable={false} />
       </div>
       <Hint gone={touched} touch={touch} />
-      {touch && <ModeButton mode={mode} onClick={() => act.current('mode')} />}
+      {touch && <ModeButton next={nextMode(mode, host?.views)} onClick={() => act.current('mode')} />}
       {mode === 'field' && (
         <button className="field-next" onClick={() => act.current('mode')} title={NEXT_VIEW}>
           mode ›

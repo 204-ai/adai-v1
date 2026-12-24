@@ -239,16 +239,25 @@
   // listens for this and writes /field/<type>/<slug>.
   // `reason` says how a close came about: 'dismiss' (the close button — the
   // address goes back to where the profile chain began), 'field' ("view in
-  // field": settle on the node), 'escape' (Esc, which also steps the field
-  // out), or 'program' (history, other scripts).
+  // field": settle on the node), 'escape' (keep the neighbourhood in place),
+  // or 'program' (history, other scripts).
   function announce(reason) {
     window.dispatchEvent(new CustomEvent('adai:entity-view', { detail: { open: STATE.open, id: STATE.currentId, reason: reason || null } }));
   }
 
-  async function open(id) {
+  // The rendered article determines whether there is an image to animate.
+  // History restoration and links within the article have no Field origin.
+  let entrance = null;
+  let returning = null;
+  async function open(id, { fromDot } = {}) {
     if (!id) return;
+    returning?.finish();
+    returning = null;
+    entrance?.finish();
     const el = ensureContainer();
+    window.ADAI_PROFILE_TRANSITION?.applyMode(el);
     const seq = ++STATE.seq;
+    entrance = fromDot ? window.ADAI_PROFILE_TRANSITION?.begin(el, fromDot) : null;
     STATE.open = true;
     STATE.currentId = id;
     announce();
@@ -262,7 +271,7 @@
     // Lock body scroll while open.
     document.body.classList.add('ev-locked');
     // Focus the close button so ESC works without click.
-    setTimeout(() => el.querySelector('.ev-close')?.focus(), 0);
+    setTimeout(() => { if (seq === STATE.seq) el.querySelector('.ev-close')?.focus(); }, 0);
     let html;
     try {
       const r = await fetch(`/api/entity?id=${encodeURIComponent(id)}`, { headers: { 'accept': 'application/json' } });
@@ -283,23 +292,55 @@
     if (seq !== STATE.seq || !STATE.open) return;
     el.innerHTML = `${chrome()}${html}`;
     el.scrollTop = 0;
-    setTimeout(() => el.querySelector('.ev-close')?.focus(), 0);
+    setTimeout(() => { if (seq === STATE.seq) el.querySelector('.ev-close')?.focus(); }, 0);
+    window.ADAI_ARTIST_GALLERY?.mount(el);
+    entrance?.reveal();
+    window.dispatchEvent(new Event('adai:entity-ready'));
     const node = articleNode(el);
     if (node) fillEmbeddings(node);
   }
 
+  function updateEffect() {
+    if (!STATE.open) return;
+    entrance?.finish();
+    window.ADAI_PROFILE_TRANSITION?.applyMode(document.getElementById('entity-view'));
+  }
+
+  // Repaint the current article without refetching or adding a history entry.
+  function replay() {
+    const el = document.getElementById('entity-view');
+    if (!STATE.open || !el || !articleNode(el)) return false;
+    entrance?.finish();
+    entrance = window.ADAI_PROFILE_TRANSITION?.replay(el);
+    return Boolean(entrance);
+  }
+
   function close(reason = 'program') {
     const el = document.getElementById('entity-view');
-    if (!el) return;
-    el.classList.remove('is-open');
-    el.setAttribute('aria-hidden', 'true');
-    el.innerHTML = '';
-    const was = STATE.open;
+    if (!el || !STATE.open) return;
+    // History and in-flight requests see a closed view immediately. Keep
+    // the rendered article only until the last frame of the return.
+    const seq = ++STATE.seq;
     STATE.open = false;
     STATE.currentId = null;
-    STATE.seq++;
-    document.body.classList.remove('ev-locked');
-    if (was) announce(reason);
+    if (el.contains(document.activeElement)) document.activeElement.blur();
+    el.setAttribute('aria-hidden', 'true');
+    const clear = () => {
+      if (seq !== STATE.seq) return;
+      el.classList.remove('is-open', 'ev-margin');
+      el.innerHTML = '';
+      document.body.classList.remove('ev-locked');
+      returning = null;
+    };
+    const transition = window.ADAI_PROFILE_TRANSITION;
+    if (transition && articleNode(el)) {
+      returning = transition.leave(el, entrance, clear);
+    } else {
+      entrance?.finish();
+      clear();
+    }
+    entrance = null;
+    announce(reason);
   }
 
   // ---------- Triggers ----------
@@ -421,6 +462,7 @@
   if (PAGE) {
     // Standalone page: the article is already here. Links navigate as links.
     document.addEventListener('click', (e) => { if (!handleAccountsMore(e) && !handleReading(e)) handleAudience(e); });
+    window.ADAI_ARTIST_GALLERY?.mount(document.getElementById('entity-view'));
     const node = articleNode(document);
     if (node) fillEmbeddings(node);
     window.ADAI_ENTITY_VIEW = { open: (id) => { window.location.href = `/field?node=${encodeURIComponent(id)}`; }, close() {}, get isOpen() { return true; } };
@@ -429,7 +471,9 @@
 
   document.addEventListener('keydown', (e) => {
     if (STATE.open) {
-      if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close('escape'); }
+      // The camera and graph listen on this same document. Leave the
+      // neighbourhood in place until the next Escape.
+      if (e.key === 'Escape') { e.preventDefault(); e.stopImmediatePropagation(); close('escape'); }
       return;
     }
     // 'i' opens entity view for the currently focused node — but NOT while
@@ -443,7 +487,7 @@
       const id = getCurrentFocusedId();
       if (id) {
         e.preventDefault();
-        open(id);
+        open(id, { fromDot: window.ADAI_PROFILE_TRANSITION?.focusOrigin() });
       }
     }
   });
@@ -465,7 +509,7 @@
     if (handleReading(e)) return;
     if (handleAudience(e)) return;
     // "view in field →": we are in the field — close onto the node.
-    if (e.target?.closest?.('.ev-field-link') && !(e.metaKey || e.ctrlKey || e.shiftKey || e.altKey)) {
+    if (e.target?.closest?.('.ev-field-link, .ev-bc-field') && !(e.metaKey || e.ctrlKey || e.shiftKey || e.altKey)) {
       e.preventDefault();
       e.stopPropagation();
       const id = STATE.currentId;
@@ -511,5 +555,5 @@
   });
 
   // Public API.
-  window.ADAI_ENTITY_VIEW = { open, close: (reason) => close(reason), get isOpen() { return STATE.open; }, get currentId() { return STATE.currentId; } };
+  window.ADAI_ENTITY_VIEW = { open, replay, updateEffect, close: (reason) => close(reason), get isOpen() { return STATE.open; }, get currentId() { return STATE.currentId; } };
 })();

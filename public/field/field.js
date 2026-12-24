@@ -291,6 +291,21 @@
     let lastDetailMotionFrame = 0;
 
     const findStage = () => document.getElementById('mopey-stage');
+
+    // The camera moves the canvases inside the stage, never the stage itself.
+    // So its box is read once per frame, however many dots are placed.
+    let measured = null;
+    function measureStage() {
+      if (measured) return measured;
+      const stage = findStage();
+      if (!stage) return null;
+      const rect = stage.getBoundingClientRect();
+      const width = stage.offsetWidth;
+      measured = { rect, width, height: stage.offsetHeight, screenScale: rect.width && width ? rect.width / width : 1 };
+      requestAnimationFrame(() => { measured = null; });
+      return measured;
+    }
+    window.addEventListener('resize', () => { measured = null; }, true);
     const fieldCanvases = () => [
       document.getElementById('myCanvas'),
       document.getElementById('myCanvasOverlay'),
@@ -368,11 +383,10 @@
     }
 
     function constrainCamera(nextCamera) {
-      const stage = findStage();
+      const stage = measureStage();
       if (!stage) return nextCamera;
 
-      const width = stage.offsetWidth;
-      const height = stage.offsetHeight;
+      const { width, height } = stage;
       // Overscan: how far past the field edge the camera may pan. 0 at rest
       // (scale 1 — the field always fills the frame) ramping to a half-viewport
       // by DEFAULT_ZOOM, which is exactly enough to centre ANY field point,
@@ -437,15 +451,15 @@
     }
 
     function cameraWithScale(nextCamera, scale) {
-      const stage = findStage();
+      const stage = measureStage();
       if (!stage || !nextCamera.scale) return { scale: 1, x: 0, y: 0 };
 
-      const focusX = (stage.offsetWidth / 2 - nextCamera.x) / nextCamera.scale;
-      const focusY = (stage.offsetHeight / 2 - nextCamera.y) / nextCamera.scale;
+      const focusX = (stage.width / 2 - nextCamera.x) / nextCamera.scale;
+      const focusY = (stage.height / 2 - nextCamera.y) / nextCamera.scale;
       return constrainCamera({
         scale,
-        x: stage.offsetWidth / 2 - focusX * scale,
-        y: stage.offsetHeight / 2 - focusY * scale
+        x: stage.width / 2 - focusX * scale,
+        y: stage.height / 2 - focusY * scale
       });
     }
 
@@ -552,7 +566,7 @@
       const canvas = ensureDetailCanvas();
       if (!detailCtx) return;
 
-      const stage = findStage();
+      const stage = measureStage();
       const dots = getVisibleDots();
       if (!stage || !dots.length || camera.scale <= 1.01) {
         clearDetailCanvas();
@@ -569,8 +583,7 @@
       }
 
       resizeDetailCanvas(renderMode);
-      const rect = stage.getBoundingClientRect();
-      const stageScreenScale = getStageScreenScale(stage, rect);
+      const { rect, screenScale: stageScreenScale } = stage;
       const width = detailCanvas.width / detailDpr;
       const height = detailCanvas.height / detailDpr;
       const fadeMax = renderMode === 'motion' ? 0.72 : 1;
@@ -616,9 +629,19 @@
       renderDetailCanvas(renderMode);
     }
 
-    function animateCamera(targetCamera, onComplete, renderMode = 'zoom') {
+    // Where the running flight ends.
+    let destination = camera;
+
+    function animateCamera(targetCamera, onComplete, renderMode = 'zoom', instant = false) {
       if (animationFrame) cancelAnimationFrame(animationFrame);
+      if (instant) {
+        animationFrame = 0;
+        applyCamera(targetCamera, renderMode === 'reset' ? 'hidden' : 'final');
+        onComplete?.();
+        return;
+      }
       const from = { ...camera };
+      destination = constrainCamera(targetCamera);
       const start = performance.now();
       lastDetailMotionFrame = 0;
 
@@ -661,6 +684,8 @@
         : findNearestDot(focusX, focusY, stageScreenScale);
       const zoom = zoomForDot(dot, stageScreenScale);
 
+      const motion = !getGraphField()?.focusedId &&
+        window.ADAI_PROFILE_TRANSITION?.graphMotion(options.graphNodeId);
       document.body.classList.add('field-study-zoomed');
       document.body.dataset.fieldZoomScale = zoom.scale.toFixed(4);
       document.body.dataset.fieldZoomRawScale = zoom.rawScale.toFixed(4);
@@ -673,8 +698,10 @@
         x: stage.offsetWidth / 2 - focusX * zoom.scale,
         y: stage.offsetHeight / 2 - focusY * zoom.scale
       }, () => {
-        if (options.syncGraph !== false) engageGraphNode(options.graphNodeId);
-      });
+        if (options.syncGraph === false) return;
+        if (motion) getGraphField()?.focusInPlace(options.graphNodeId, { fromFieldStudy: true });
+        else engageGraphNode(options.graphNodeId);
+      }, 'zoom', motion);
     }
 
     function zoomToNode(nodeId, options = {}) {
@@ -712,6 +739,8 @@
     }
 
     function reset(options = {}) {
+      const motion = options.type !== 'resize' && zoomed &&
+        window.ADAI_PROFILE_TRANSITION?.graphMotion(document.body.dataset.fieldGraphNode, true);
       clearDetailCanvas();
       getGraphField()?.hideOverlay?.();
       if (camera.scale > BITMAP_SCALE_CAP) {
@@ -728,7 +757,7 @@
           canvas.style.opacity = '';
         });
         clearDetailCanvas();
-      }, 'reset');
+      }, 'reset', motion);
       document.body.classList.remove('field-study-zoomed');
       delete document.body.dataset.fieldZoomScale;
       delete document.body.dataset.fieldZoomRawScale;
@@ -739,35 +768,24 @@
     }
 
     function projectBrandPoint(x, y, radius = 0) {
-      const stage = findStage();
-      if (!stage) return null;
-      const rect = stage.getBoundingClientRect();
-      if (!rect.width || !rect.height) return null;
-      const stageScreenScale = getStageScreenScale(stage, rect);
+      const stage = measureStage();
+      if (!stage?.rect.width || !stage.rect.height) return null;
+      const { rect, screenScale } = stage;
       return {
-        x: rect.left + (x * camera.scale + camera.x) * stageScreenScale,
-        y: rect.top + (y * camera.scale + camera.y) * stageScreenScale,
-        radius: radius * camera.scale * stageScreenScale,
-        scale: camera.scale * stageScreenScale
+        x: rect.left + (x * camera.scale + camera.x) * screenScale,
+        y: rect.top + (y * camera.scale + camera.y) * screenScale,
+        radius: radius * camera.scale * screenScale,
+        scale: camera.scale * screenScale
       };
     }
 
-    // Current camera transform as plain numbers, so a caller can project many
-    // points inline without a getBoundingClientRect per point. One layout read
-    // per call. Project as: x = left + (bx*scale + camX)*screenScale.
+    // Camera transform as plain numbers, so a caller can project many points
+    // inline. Project as: x = left + (bx*scale + camX)*screenScale.
     function getTransform() {
-      const stage = findStage();
-      if (!stage) return null;
-      const rect = stage.getBoundingClientRect();
-      if (!rect.width || !rect.height) return null;
-      return {
-        left: rect.left,
-        top: rect.top,
-        scale: camera.scale,
-        x: camera.x,
-        y: camera.y,
-        screenScale: getStageScreenScale(stage, rect),
-      };
+      const stage = measureStage();
+      if (!stage?.rect.width || !stage.rect.height) return null;
+      const { scale, x, y } = camera;
+      return { left: stage.rect.left, top: stage.rect.top, scale, x, y, screenScale: stage.screenScale };
     }
 
     window.ADAI_FIELD_STUDY = {
@@ -779,6 +797,13 @@
       // Relative camera zoom (1 at rest). The graph overlay reads this so it can
       // scale the constellation in lockstep with the bitmap instead of hiding it.
       get zoomScale() { return camera.scale; },
+      // getTransform() for the view a running flight ends on.
+      getRestTransform() {
+        const now = getTransform();
+        return now && animationFrame ? { ...now, ...destination } : now;
+      },
+      // A finger or the mouse is moving the camera, so where it ends is unknown.
+      get isHeld() { return !!(drag?.moved || pinch); },
       get isZoomed() { return zoomed; }
     };
 

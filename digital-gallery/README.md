@@ -57,6 +57,20 @@ full screen: `+` `−` zoom, `0` whole, arrows pan.
 In the 3D views, tap the background to pause or resume and swipe left/right to step; tapping a work keeps its view's action (open, dive or select).
 URL: `?work=<artwork slug>` `?artist=<slug>` `?seed=` `?fuzz=0..1` `?hold=<seconds>` `?paused=1` `?mode=field|gallery|vortex|city` `?field=<A(DAI) url>`.
 
+## Inside the field
+
+A(DAI)'s field study (`/field?debug=1`, repository root) offers the gallery, vortex and city as artist layouts
+(`?layout=coil-walk|coil-vortex|coil-city`). The A(DAI) server serves this folder's `dist/` at `/digital-gallery/`
+when it exists, so after the manifest is written:
+
+```bash
+npm run build       # then open http://localhost:8080/field?debug=1&layout=coil-walk
+```
+
+The field frames a view on the chosen artist's work, paused. `src/lib/embed.ts` is the handshake: the gallery reports
+its view, keeps `v` within the three 3D views and hands back Escape (once nothing here is open) and `d`. Without a
+build the study shows these layouts disabled and says why. Artists with no dated work in the manifest keep their page.
+
 Checks: `npm test` (vitest) and `npm run build` (types, then the bundle); `npm run lint` is the type check alone.
 
 ## Dates

@@ -297,7 +297,8 @@
 /* ? button gets a brighter outline when its panel is open. */
 .arch-iconbtn.is-active { color: var(--text, #E8E6E1); border-color: #6a6a6c; }
 
-@media (max-width: 1360px) {
+/* Below this width the six rooms no longer fit beside the centred bar. */
+@media (max-width: 1599px) {
   #archivist-bar.dock-center {
     bottom: calc(var(--bottom-control-bottom, 28px) + var(--bottom-control-height, 44px) + 10px);
   }

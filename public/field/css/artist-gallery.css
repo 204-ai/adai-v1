@@ -1,0 +1,176 @@
+/* Artist studies use the Field's type, colour and existing work links. */
+.ag-tools, .ag-heading, .ag-controls {
+  display: flex; align-items: center; gap: 20px;
+  font: 12px/1.2 'IBM Plex Mono', var(--mono);
+  color: #a4a4ab;
+}
+.ag-tools { margin: 0 0 24px; gap: 14px; }
+.ag-tools > div { position: relative; display: flex; gap: 2px; }
+.ag-tools button {
+  flex: none; width: 40px; height: 32px; padding: 0; background: none; cursor: pointer;
+  color: #5f5f66; border: 0; border-bottom: 1px solid transparent;
+}
+.ag-tools svg { display: block; width: 30px; height: 20px; margin: auto; }
+.ag-name { white-space: nowrap; }
+/* Layouts another script adds to the switcher are named in words. */
+.ag-tools > button { width: auto; font: inherit; white-space: nowrap; }
+.ag-tools .ag-name[hidden] { display: none; }
+.ag-heading button {
+  font: inherit; background: none; color: inherit; padding: 7px 0;
+  cursor: pointer; border: 0; border-bottom: 1px solid transparent;
+}
+.ag-tools button[aria-pressed=true] { border-color: #7eb8da; color: var(--text); }
+.ag-tools button:hover, .ag-heading button:hover, .ag-controls button:hover { color: #7eb8da; }
+.ev-article[data-gallery] {
+  --side: clamp(68px, 6vw, 125px);
+  --gap: clamp(12px, 1.4vw, 28px);
+  width: 100%; max-width: 1920px; padding: 38px var(--side) 80px;
+}
+#entity-view[data-ag] .ev-topbar { max-width: 1920px; padding-inline: clamp(68px,6vw,125px); }
+[data-gallery] > :is(.ev-breadcrumb,.ev-hero), .ag-section > .ev-h2,
+.ag-section .ev-work-img-cap { display: none; }
+[data-gallery] > .ev-title {
+  font: 400 clamp(36px,4vw,78px)/1.07 'IBM Plex Mono',var(--mono);
+  letter-spacing: -.055em; overflow-wrap: anywhere;
+}
+[data-gallery] > .ev-claim { margin: 12px 0; }
+[data-gallery] > .ev-hr { scroll-margin-top: 40px; }
+[data-gallery] > .ev-hr, [data-gallery] > .ev-hr ~ * { max-width: 870px; margin-inline: auto; }
+.ag-heading { margin: 18px 0 14px; padding-top: 9px; border-top: 1px solid #323235; }
+.ag-heading > button { margin-left: auto; }
+.ag-controls { gap: 18px; font-variant-numeric: tabular-nums; color: var(--text); }
+.ag-controls button { font-size: 24px; padding: 0 8px; line-height: 32px; }
+.ag-section .ev-work { min-width: 0; display: block; }
+.ag-section .ev-work-img { border: none; background: transparent; }
+.ag-section .ev-work-title { font: 12px/1.45 'IBM Plex Mono',var(--mono); color: #93939b; overflow-wrap: anywhere; }
+.ag-section .ev-work-title strong { font-weight: 400; color: var(--text); }
+.ag-section .ev-work-body { padding-top: 10px; }
+.ag-section .ev-work-link:hover + .ev-work-body a { color: #7eb8da; }
+[data-gallery=wall] .ev-works {
+  display: flex; flex-flow: row wrap; gap: var(--gap); align-items: start;
+}
+[data-gallery=wall] .ev-work {
+  flex: var(--ratio, 1) 1 calc(var(--ratio, 1) * clamp(230px, 23vw, 440px));
+  max-width: 100%;
+}
+[data-gallery=wall] .ev-work-img { aspect-ratio: var(--ratio,1); max-height: 68svh; }
+[data-gallery=wall] .ag-many .ev-work { flex-basis: calc(var(--ratio, 1) * clamp(130px, 14vw, 260px)); }
+[data-gallery=carousel] .ev-works { position:relative; }
+.ag-adjacent {
+  position: absolute; top: 0; width: 13%; height: clamp(260px,calc(100svh - 363px),900px);
+  padding:0; border:0; background:none; cursor:pointer; opacity:.5;
+  transition: opacity .25s ease;
+}
+.ag-adjacent:first-child { left:0; }
+.ag-adjacent:last-child { right:0; }
+.ag-adjacent img { width:100%; height:100%; object-fit:contain; }
+.ag-adjacent:hover { opacity:1; }
+.ag-beside .ag-current { margin-inline: 16%; }
+@media (prefers-reduced-motion:no-preference) {
+  [data-gallery=carousel] .ag-current { animation: ag-show 280ms ease-out; }
+  @keyframes ag-show { from { opacity:.5; } to { opacity:1; } }
+}
+[data-gallery=carousel] .ag-heading > span { display: none; }
+[data-gallery=carousel] .ev-work:not(.ag-current) { display:none; }
+[data-gallery=carousel] .ev-work-img { height: clamp(260px,calc(100svh - 363px),900px); aspect-ratio:auto; }
+[data-gallery=carousel] .ev-work-body { text-align:center; padding-top:18px; }
+[data-gallery=carousel] .ev-work-title { font-size: 15px; }
+[data-gallery=catalogue] .ag-section { display:grid; grid-template-columns: 2fr 3fr; gap: 4vw; align-items:start; }
+[data-gallery=catalogue] .ev-works { gap:0; }
+[data-gallery=catalogue] .ev-work {
+  display:grid; grid-template-columns: 74px 1fr; align-items:center;
+  gap:20px; border-bottom:1px solid #2a2a2c; padding:12px 0;
+}
+[data-gallery=catalogue] .ag-current { border-color:#7eb8da; }
+[data-gallery=catalogue] .ag-current strong { color:#7eb8da; }
+[data-gallery=catalogue] .ev-work-title { font-size:14px; }
+.ag-section > .ag-preview { position:sticky; top:36px; height:min(64svh,820px); display:grid; place-items:center; }
+.ag-section > .ag-preview a { display:block; width:100%; height:100%; min-height:0; }
+.ag-section > .ag-preview img { width:100%; height:100%; min-height:0; object-fit:contain; }
+@media (max-width: 768px) {
+  #entity-view .ev-article[data-gallery] { padding: 50px 18px 70px; }
+  #entity-view.is-page .ev-article[data-gallery] { padding-top: 20px; }
+  #entity-view[data-ag] .ev-topbar { padding-inline:18px; }
+  #entity-view[data-ag] .ev-close { top: 8px; left: 12px; transform:none; padding:4px; }
+  #entity-view[data-ag] .ev-close-key { display:none; }
+  .ag-tools { display: block; margin-bottom: 18px; }
+  .ag-tools > div { gap: 0; margin: 0 -18px; padding: 0 11px; overflow-x: auto; scrollbar-width: none; }
+  .ag-tools > div::-webkit-scrollbar { display: none; }
+  .ag-tools button { width: 44px; height: 44px; }
+  .ag-tools > button { width: auto; margin-right: 14px; }
+  .ag-name { display: block; margin-top: 8px; }
+  .ag-heading { margin-top: 14px; }
+  .ag-adjacent { display:none; }
+  .ag-beside .ag-current { margin-inline:0; }
+  [data-gallery=carousel] .ev-work-img { height: 48svh; }
+  [data-gallery=catalogue] .ag-section { display:flex; flex-direction:column-reverse; gap:0; align-items:stretch; }
+  [data-gallery=catalogue] .ev-work { grid-template-columns:52px 1fr; gap:12px; }
+  .ag-section > .ag-preview { position:static; height:36svh; }
+}
+.ag-section .ev-work-img--empty::after {
+  content: 'Image unavailable'; position: absolute; inset: 0;
+  display: grid; place-items: center; color: #a4a4ab; font-size: 12px;
+}
+[data-gallery=catalogue] .ev-work-img--empty::after { content: '—'; }
+@media (max-width: 600px) {
+  [data-gallery=wall] .ev-work, [data-gallery=wall] .ag-many .ev-work { flex-basis: calc(var(--ratio,1)*41vw); }
+}
+/* Publication titles need more space than short artwork captions. */
+[data-gallery=wall] .ag-books .ev-work { flex: 1 1 clamp(185px, 15vw, 320px); }
+[data-gallery=wall] .ag-books .ev-work-img { aspect-ratio: 0.72; }
+@media (max-width: 768px) {
+  [data-gallery] .ev-title .ev-dates { font-size: 19px; white-space: nowrap; padding-left: 0; }
+  [data-gallery=wall] .ag-books .ev-work { flex-basis: 42%; }
+}
+
+
+/* Placed formations. geometry.js gives every picture and title a position in
+   .ev-works. The items themselves stay in the article, in their own order. */
+.ev-article[data-gallery] { overflow-x: clip; }
+.ag-placed .ev-works { display: block; position: relative; }
+.ag-placed .ev-work { position: static; }
+.ag-placed .ev-work-img { position: absolute; aspect-ratio: auto; max-height: none; }
+.ag-placed .ev-work-body { position: absolute; padding-top: 0; }
+.ag-placed .ag-current .ev-work-img { z-index: 1; }
+/* The title of the current work only: one line below the works. */
+.ag-line .ev-work-title { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin: 0; }
+.ag-line :is(.ev-work-medium, .ev-work-blurb) { display: none; }
+.ag-placed .ag-quiet { opacity: 0; pointer-events: none; }
+.ag-steps > span { display: none; }
+.ag-still .ag-current .ev-work-img { outline: 1px solid #7eb8da; outline-offset: 3px; }
+.ag-labels span {
+  position: absolute; font: 11px/1.4 'IBM Plex Mono',var(--mono); color: #a4a4ab;
+  padding-top: 6px; border-top: 1px solid #323235; white-space: nowrap;
+}
+:is([data-gallery=strip],[data-gallery=depth],[data-gallery=orbit],[data-gallery=lead],[data-gallery=pair],[data-gallery=salon]) .ev-works, [data-gallery=carousel] .ev-works { touch-action: pan-y; }
+[data-gallery=pair] .ev-work-title { white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+/* A work without an image keeps its place. The words need some room. */
+.ag-placed :is(.ev-work-img--empty, .ag-broken) { container-type: size; border: 1px solid #2a2a2c; background: #0c0c0e; }
+@container (max-width: 150px) { .ag-placed .ev-work-img--empty::after { content: none; } }
+/* Fingers. A small work also answers to a touch just beside it. */
+@media (pointer: coarse) {
+  .ag-tools button { height: 44px; }
+  .ag-controls { gap: 8px; }
+  .ag-controls button { min-width: 44px; height: 44px; }
+  .ag-heading { padding-top: 0; margin-bottom: 8px; }
+  .ag-heading > button { min-height: 44px; }
+  .ag-placed .ev-work-img:not(.ev-work-img--empty, .ag-broken) { overflow: visible; }
+  .ag-placed .ev-work-img:not(.ev-work-img--empty, .ag-broken)::after { content: ''; position: absolute; inset: -4px; }
+  #entity-view[data-ag] .ev-close { min-width: 44px; min-height: 44px; justify-content: center; }
+}
+@media (max-width: 768px) {
+  /* The recording mark would stand on top of the works. */
+  #entity-view[data-ag] .ev-rec { display: none; }
+}
+/* A phone on its side: one line for the name, and the works right below. */
+@media (max-height: 520px) {
+  #entity-view[data-ag] .ev-rec { display: none; }
+  #entity-view .ev-article[data-gallery] { padding-top: 34px; }
+  .ev-article[data-gallery] .ag-tools { margin-bottom: 6px; }
+  .ag-tools > div { gap: 0; }
+  [data-gallery] > .ev-title { font-size: 26px; margin: 0; }
+  [data-gallery] > .ev-title .ev-dates { font-size: 16px; }
+  [data-gallery] > .ev-claim { margin: 2px 0; }
+  [data-gallery] > .ev-tagline { margin: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .ag-heading { margin: 6px 0 4px; padding-top: 0; }
+}

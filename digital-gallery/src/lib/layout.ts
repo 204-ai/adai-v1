@@ -4,7 +4,7 @@
 
 export type Mode = 'field' | 'gallery' | 'vortex' | 'city'
 export const MODES: Mode[] = ['field', 'gallery', 'vortex', 'city']
-export const nextMode = (m: Mode): Mode => MODES[(MODES.indexOf(m) + 1) % MODES.length]!
+export const nextMode = (m: Mode, modes: Mode[] = MODES): Mode => modes[(modes.indexOf(m) + 1) % modes.length]!
 
 export interface Rect {
   x: number

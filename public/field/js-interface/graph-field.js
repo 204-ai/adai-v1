@@ -327,6 +327,32 @@
   // Cache by URL. R2 sends `Access-Control-Allow-Origin: *`, so crossOrigin
   // works and we can drawImage onto canvas without tainting it.
   const __imgCache = new Map();
+  let imagesLoaded = 0;
+
+  // A picture is drawn as a small circle, at a new radius in almost every frame
+  // of a flight. Drawing the full file each time decodes it on the main thread
+  // and stalls the flight. So a copy at the largest size a circle needs is made
+  // off the main thread, three at a time, before the picture counts as ready.
+  const _smallThumbs = new WeakMap();
+  const _shrinkLanes = [Promise.resolve(), Promise.resolve(), Promise.resolve()];
+  let _shrinkTurn = 0;
+  async function shrinkThumb(img, url) {
+    const w = img.naturalWidth, h = img.naturalHeight;
+    const scale = (2 * CFG.THUMB_HERO_RADIUS * Math.min(window.devicePixelRatio || 1, 2)) / Math.min(w, h);
+    if (!(scale < 1) || !window.createImageBitmap) return;
+    // From the file, not from `img`: only then is it decoded elsewhere.
+    const reply = await fetch(url, { mode: 'cors', credentials: 'same-origin' });
+    if (!reply.ok) return;
+    _smallThumbs.set(img, await createImageBitmap(await reply.blob(), {
+      resizeWidth: Math.round(w * scale), resizeHeight: Math.round(h * scale), resizeQuality: 'medium',
+    }));
+  }
+  function queueShrink(img, url) {
+    const lane = _shrinkTurn++ % _shrinkLanes.length;
+    // Without a copy (an SVG, a failed request) the picture itself is drawn.
+    return (_shrinkLanes[lane] = _shrinkLanes[lane].then(() => shrinkThumb(img, url)).catch(() => {}));
+  }
+
   function getImageFor(node) {
     if (!node || !CFG.THUMB_TYPES.includes(node.type)) return null;
     const url = pickImageUrl(node);
@@ -336,7 +362,11 @@
       const img = new Image();
       img.crossOrigin = 'anonymous';
       entry = { img, status: 'loading' };
-      img.addEventListener('load', () => { entry.status = 'ready'; });
+      img.addEventListener('load', async () => {
+        await queueShrink(img, url);
+        entry.status = 'ready';
+        imagesLoaded++;
+      });
       img.addEventListener('error', () => { entry.status = 'error'; });
       img.src = url;
       __imgCache.set(url, entry);
@@ -408,7 +438,7 @@
     octx.arc(c, c, rr, 0, Math.PI * 2);
     octx.closePath();
     octx.clip();
-    octx.drawImage(img, c - dw / 2, c - dh / 2, dw, dh);
+    octx.drawImage(_smallThumbs.get(img) || img, c - dw / 2, c - dh / 2, dw, dh);
     // ring (drawn inside the clip so it never bleeds past the circle edge)
     octx.lineWidth = CFG.THUMB_RING_WIDTH * 2; // half is clipped away → hairline
     octx.strokeStyle = 'rgba(255,255,255,0.85)';
@@ -1374,11 +1404,13 @@
     if (path.length > 1) {
       html += '&nbsp;&nbsp;<span class="adai-bcrumb-actions" style="display:inline-flex;gap:4px;align-items:center">';
       html += `<button class="adai-profile-btn" title="Open full profile (i)" style="background:transparent;border:1px solid #2a2a30;color:#888;cursor:pointer;font-size:11px;line-height:1;padding:2px 8px;border-radius:2px;font-family:inherit">profile ⓘ</button>`;
+      html += '<select class="adai-transition" aria-label="Profile transition"></select>';
       html += `<button class="adai-bookmark-btn" title="Save this reading" style="background:transparent;border:1px solid #2a2a30;color:#888;cursor:pointer;font-size:11px;line-height:1;padding:2px 6px;border-radius:2px;font-family:inherit">★</button>`;
       html += `<button class="adai-share-btn" title="Copy shareable URL" style="background:transparent;border:1px solid #2a2a30;color:#888;cursor:pointer;font-size:11px;line-height:1;padding:2px 6px;border-radius:2px;font-family:inherit">↗</button>`;
       html += '</span>';
     }
     el.innerHTML = html;
+    window.ADAI_PROFILE_TRANSITION?.bindSelector(el.querySelector('.adai-transition'));
     const profileBtn = el.querySelector('.adai-profile-btn');
     const bookmarkBtn = el.querySelector('.adai-bookmark-btn');
     const shareBtn = el.querySelector('.adai-share-btn');
@@ -1386,7 +1418,8 @@
       profileBtn.addEventListener('click', (e) => {
         e.stopPropagation();
         if (bundle.focusedId && window.ADAI_ENTITY_VIEW) {
-          window.ADAI_ENTITY_VIEW.open(bundle.focusedId);
+          const fromDot = inPlaceFocusPoint(bundle, window.innerWidth, window.innerHeight);
+          window.ADAI_ENTITY_VIEW.open(bundle.focusedId, { fromDot });
         }
       });
     }
@@ -2054,7 +2087,7 @@
     const e = item && item.edge;
     // Human-attested threads only — embedding-injected items carry edge:null.
     if (!e || item.source === 'embedding' || isDerivedEdge(e)) { hideEdgeAttrib(); return; }
-    const key = `${e.source}${e.target}${e.type}`;
+    const key = `${e.source}\u0001${e.target}\u0001${e.type}`;
     if (key === edgeAttribKey) return;   // already shown/pending for this edge
     hideEdgeAttrib();
     edgeAttribKey = key;
@@ -2548,11 +2581,12 @@
     return { neighbors: ordered, layout, desiredById };
   }
 
-  function visibleAnchoredNeighbors(bundle, width, height) {
+  function visibleAnchoredNeighbors(bundle, width, height, focusPoint) {
     const visible = [];
     for (const item of bundle.inPlaceNeighbors || []) {
       const point = projectInPlaceItem(item);
       if (visiblePoint(point, width, height, CFG.IN_PLACE_ANCHOR_MARGIN)) {
+        item.fieldCurve = curveOnScreen(item.fieldBend, focusPoint, point);
         visible.push({ item, point });
       } else {
         item.labelBBox = null;
@@ -2645,6 +2679,24 @@
     }
 
     return { c1x, c1y, c2x, c2y };
+  }
+
+  // A thread keeps its bend in field units, so it moves and grows with the
+  // camera like the dots at its ends.
+  function bendOf(curve, from, to) {
+    const scale = from.scale || 1;
+    return curve && {
+      x1: (curve.c1x - from.x) / scale, y1: (curve.c1y - from.y) / scale,
+      x2: (curve.c2x - to.x) / scale, y2: (curve.c2y - to.y) / scale,
+    };
+  }
+
+  function curveOnScreen(bend, from, to) {
+    const scale = from.scale || 1;
+    return bend && {
+      c1x: from.x + bend.x1 * scale, c1y: from.y + bend.y1 * scale,
+      c2x: to.x + bend.x2 * scale, c2y: to.y + bend.y2 * scale,
+    };
   }
 
   function strokeFieldCurve(ctx, focusPoint, point, curve) {
@@ -2858,22 +2910,41 @@
     const focusedSim = bundle.simById?.get(bundle.focusedId);
     if (!focusedSim || !focusPoint) return [];
 
+    // Neighbours are matched to dots once, for the view the camera ends on, and
+    // ride along with the Field until then. While a finger or the mouse holds
+    // the camera that view is unknown: keep the matches and look again after.
+    const study = window.ADAI_FIELD_STUDY;
+    if (bundle.inPlaceAnchorKey && study?.isHeld) {
+      return visibleAnchoredNeighbors(bundle, width, height, focusPoint);
+    }
+    const view = study?.getRestTransform?.();
+    const project = view
+      ? (x, y, radius) => ({
+          x: view.left + (x * view.scale + view.x) * view.screenScale,
+          y: view.top + (y * view.scale + view.y) * view.screenScale,
+          radius: radius * view.scale * view.screenScale,
+          scale: view.scale * view.screenScale,
+        })
+      : (x, y, radius) => projectFieldAnchor({ x, y, radius });
+    const rest = Number.isFinite(focusedSim.bx) && Number.isFinite(focusedSim.by)
+      ? project(focusedSim.bx, focusedSim.by, focusedSim.bRad) : focusPoint;
+
     const key = [
       bundle.focusedId,
       width,
       height,
-      Math.round(focusPoint.x / 10),
-      Math.round(focusPoint.y / 10),
-      Math.round((focusPoint.scale || 1) * 10)
+      Math.round(rest.x / 10),
+      Math.round(rest.y / 10),
+      Math.round((rest.scale || 1) * 10)
     ].join(':');
     if (bundle.inPlaceAnchorKey === key && Array.isArray(bundle.inPlaceVisibleNeighbors)) {
-      return visibleAnchoredNeighbors(bundle, width, height);
+      return visibleAnchoredNeighbors(bundle, width, height, focusPoint);
     }
 
     const { neighbors, layout, desiredById } = orderedInPlaceNeighbors(graph, bundle, width, height);
     const registry = fieldRegistryDots();
     const candidates = [];
-    const clearance = Math.max(CFG.IN_PLACE_FOCUS_CLEARANCE, clamp(focusPoint.radius, 4, 18) * 3);
+    const clearance = Math.max(CFG.IN_PLACE_FOCUS_CLEARANCE, clamp(rest.radius, 4, 18) * 3);
 
     for (let i = 0; i < registry.length; i++) {
       const dot = registry[i];
@@ -2882,11 +2953,11 @@
       const radius = Number(dot.radius);
       if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(radius) || radius <= 0) continue;
 
-      const point = projectFieldAnchor({ x, y, radius });
+      const point = project(x, y, radius);
       if (!visiblePoint(point, width, height, CFG.IN_PLACE_ANCHOR_MARGIN)) continue;
 
-      const dx = point.x - focusPoint.x;
-      const dy = point.y - focusPoint.y;
+      const dx = point.x - rest.x;
+      const dy = point.y - rest.y;
       const screenDistance = Math.hypot(dx, dy);
       if (screenDistance < clearance) continue;
 
@@ -2927,9 +2998,9 @@
       // Clamp targets to stay inside the viewport (the elliptical layouts
       // reach for the edges; an off-centre focus must not push them past).
       // Top/bottom insets are deeper — they clear the chrome bands.
-      const targetX = clamp(focusPoint.x + dx, inset, width - inset);
-      const targetY = clamp(focusPoint.y + dy, insetTop, height - insetBottom);
-      const targetDistance = Math.hypot(targetX - focusPoint.x, targetY - focusPoint.y);
+      const targetX = clamp(rest.x + dx, inset, width - inset);
+      const targetY = clamp(rest.y + dy, insetTop, height - insetBottom);
+      const targetDistance = Math.hypot(targetX - rest.x, targetY - rest.y);
 
       // Two-tier pick: prefer the best candidate that keeps MIN_SEP from every
       // already-chosen anchor; fall back to the best remaining one (stacking
@@ -2989,9 +3060,11 @@
         item.fieldAnchor = null;
       }
 
+      const anchor = item.fieldAnchor?.point || projectInPlaceItem(item);
+      item.fieldBend = anchor && bendOf(buildFieldCurve(rest, anchor, candidates, width, height), rest, anchor);
       const point = projectInPlaceItem(item);
       if (visiblePoint(point, width, height, CFG.IN_PLACE_ANCHOR_MARGIN)) {
-        item.fieldCurve = buildFieldCurve(focusPoint, point, candidates, width, height);
+        item.fieldCurve = curveOnScreen(item.fieldBend, focusPoint, point);
         visible.push({ item, point });
       } else {
         item.labelBBox = null;
@@ -3240,6 +3313,13 @@
 
     const focusRadius = clamp(focusPoint.radius, 4, 18);
     const visibleNeighbors = refreshInPlaceAnchors(graph, bundle, width, height, focusPoint);
+    // Another graph style (graph-styles/engine.js) may draw this frame. It
+    // returns how much of the Field drawing below still shows.
+    focusAlpha *= window.ADAI_GRAPH_STYLE?.draw({
+      ctx, bundle, graph, width, height, focusPoint, focusAlpha, filterMatch, field: visibleNeighbors,
+      getImageFor, drawCircleImage, drawCentralFocusGlow, colorForNode, isContested,
+    }) ?? 1;
+    if (!focusAlpha) return;
 
     ctx.save();
     ctx.lineCap = 'round';
@@ -3395,6 +3475,8 @@
       const dy = focusPoint.y - y;
       if (dx * dx + dy * dy <= fr * fr) return { id: bundle.focusedId, role: 'focus' };
     }
+    const styled = window.ADAI_GRAPH_STYLE?.hit(x, y);
+    if (styled !== undefined) return styled;
 
     let best = null;
     let bestD2 = CFG.CLICK_TOLERANCE * CFG.CLICK_TOLERANCE;
@@ -3411,6 +3493,36 @@
       }
     }
     return best;
+  }
+
+  // An open profile hides the Field, and so does the Coil gallery framed in it.
+  // Not while it still loads at opacity 0, while a transition runs, or in
+  // Margin, which leaves a strip of the Field visible.
+  function isFieldCovered() {
+    const view = document.getElementById('entity-view');
+    return !!view && view.classList.contains('is-open') && !view.classList.contains('ev-margin') &&
+      !view.hasAttribute('data-motion') && view.style.opacity !== '0';
+  }
+
+  // Tells the render loop when it can rest: the Field is covered and `state` (a
+  // list of values) has not changed for the longest move. The last picture stays
+  // on the canvas, so the way back starts from a finished one.
+  const COVERED_SETTLE_MS = 2500;
+  function createCoverPause() {
+    let since = null;
+    let last = [];
+    return (state) => {
+      const now = performance.now();
+      if (!isFieldCovered()) {
+        since = null;
+        return false;
+      }
+      if (since === null || state.some((value, i) => value !== last[i])) {
+        since = now;
+        last = state;
+      }
+      return now - since > COVERED_SETTLE_MS;
+    };
   }
 
   // ---- render loop ----
@@ -3433,6 +3545,7 @@
 
     window.ADAI_GRAPH_FIELD = bundle;
     bundle.simById = new Map(bundle.sim.map(s => [s.id, s]));
+    bundle.thumbnailForNode = (id) => getImageFor(graph.byId.get(id));
     bundle.brandPointForNode = (id) => {
       const s = bundle.simById.get(id);
       if (!s) return null;
@@ -3482,6 +3595,26 @@
       if (!id || !graph.byId.has(id)) return;
       zoomToNode(graph, bundle, id, w, h, opts);
     };
+
+    // A named entry point also works when a dot is outside the mobile crop.
+    // Use the ordinary first click to retain the camera and history behaviour.
+    const featured = document.createElement('nav');
+    featured.id = 'adai-featured';
+    featured.setAttribute('aria-label', 'Featured profiles');
+    const featuredDots = [];
+    for (const [slug, name] of [['chiara-canali', 'Chiara Canali'], ['vera-molnar', 'Vera Molnár']]) {
+      const node = graph.nodes.find(n => n.type === 'practitioner' && n.slug === slug);
+      if (!node) continue;
+      const button = document.createElement('button');
+      button.textContent = name;
+      button.addEventListener('click', e => {
+        e.stopPropagation();
+        bundle.zoomTo(node.id);
+      });
+      featured.append(button);
+      featuredDots.push(node.id);
+    }
+    if (featuredDots.length) document.body.append(featured);
 
     // ---- Public API for the archivist chat (and any other driver) ----
     // Single side-effect contract: every method mutates bundle state, never
@@ -3612,7 +3745,10 @@
       apply: ({ id, profile, focus }) => {
         const ev = window.ADAI_ENTITY_VIEW;
         if (profile && id) {
-          if (ev && (!ev.isOpen || ev.currentId !== id)) ev.open(id);
+          if (ev && (!ev.isOpen || ev.currentId !== id)) {
+            const fromDot = !ev.isOpen && bundle.focusedId === id && inPlaceFocusPoint(bundle, w, h);
+            ev.open(id, { fromDot });
+          }
         } else if (ev?.isOpen) {
           ev.close();
         }
@@ -3622,7 +3758,12 @@
     }) || null;
     window.addEventListener('adai:entity-view', (e) => {
       const d = e.detail || {};
-      if (!d.open && d.reason === 'dismiss') bundle.address?.profileDismissed();
+      // Returning with Escape should consume the study's same-node profile
+      // step too. Otherwise the next Back would revisit the identical graph.
+      const state = window.history.state;
+      const sameNode = state?.profile && state.depth === 1 && state.base?.focus === state.id;
+      const returnToGraph = sameNode && (d.reason === 'escape' || d.reason === 'field');
+      if (!d.open && (d.reason === 'dismiss' || returnToGraph)) bundle.address?.profileDismissed();
       else bundle.address?.changed();
     });
 
@@ -3989,7 +4130,7 @@
       if (bundle.viewLevel === 'field-focus') {
         const hit = hitInPlaceNode(bundle, x, y, w, h);
         if (hit?.role === 'focus') {
-          if (window.ADAI_ENTITY_VIEW) window.ADAI_ENTITY_VIEW.open(bundle.focusedId);
+          window.ADAI_ENTITY_VIEW?.open(bundle.focusedId, { fromDot: inPlaceFocusPoint(bundle, w, h) });
           return;
         }
         if (hit?.role === 'neighbor') {
@@ -4022,7 +4163,7 @@
           // focused dot is rendered with a halo at ~3.5× its radius.
           const hitRadius = Math.max(focusR * 3.5, CFG.CLICK_TOLERANCE);
           if (dxF * dxF + dyF * dyF <= hitRadius * hitRadius) {
-            if (window.ADAI_ENTITY_VIEW) window.ADAI_ENTITY_VIEW.open(focusedId);
+            window.ADAI_ENTITY_VIEW?.open(focusedId, { fromDot: { x: focus.x, y: focus.y } });
             return;
           }
         }
@@ -4075,7 +4216,13 @@
     bundle.getHoveredId = () => hoveredId;
     bundle.getSelectedId = () => selectedId;
 
+    const canRest = createCoverPause();
+
     function frame() {
+      if (canRest([bundle.focusedId, bundle.viewLevel, bundle.inPlaceNeighbors, imagesLoaded, w, h])) {
+        requestAnimationFrame(frame);
+        return;
+      }
       ctx.clearRect(0, 0, w, h);
       const hovId = bundle.getHoveredId();
       const selId = bundle.getSelectedId();
@@ -4083,6 +4230,20 @@
       const inPlaceFocus = bundle.viewLevel === 'field-focus';
       const inPlaceReveal = bundle.viewLevel === 'field-reveal';
       const focusedId = bundle.focusedId;
+      if (featured.hidden !== !!zoomed) featured.hidden = !!zoomed;
+      if (!zoomed) {
+        ctx.save();
+        ctx.strokeStyle = '#9fc8e3';
+        ctx.lineWidth = 1.5;
+        for (const id of featuredDots) {
+          const dot = bundle.simById.get(id);
+          if (!dot) continue;
+          ctx.beginPath();
+          ctx.arc(dot.x, dot.y, Math.max(6, dot.r * 3.5), 0, Math.PI * 2);
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
       // Touch reveal fade: after a finger lifts, ease the colour out over
       // TOUCH_REVEAL_FADE_MS rather than snapping it off, then release the
       // cursor. Mouse hover never fades (cursorFadeStart stays 0).
@@ -4109,9 +4270,6 @@
       {
         const study = window.ADAI_FIELD_STUDY;
         const zoomScale = study && typeof study.zoomScale === 'number' ? study.zoomScale : 1;
-        // Camera transform fetched ONCE per frame (one layout read) so the
-        // hover-reveal dots can be projected inline without a per-dot layout read.
-        const T = study && study.getTransform ? study.getTransform() : null;
         // The coloured base constellation is no longer drawn — the white Shape of
         // Time stays primary and colour only blooms through the field dots under
         // the cursor (hover-reveal below). The graph nodes' field positions still
@@ -4120,6 +4278,8 @@
         const colorCores = [];
 
         if (!zoomed && !inPlaceReveal && !inPlaceFocus && cursorX != null && cursorY != null) {
+          // One camera transform for all dots, so they can be projected inline.
+          const T = study && study.getTransform ? study.getTransform() : null;
           const rect = T ? null : (bundle.canvasRect || { left: 0, top: 0, width: w, height: h });
           const sx = rect ? rect.width / bundle.brandW : 1;
           const sy = rect ? rect.height / bundle.brandH : 1;
